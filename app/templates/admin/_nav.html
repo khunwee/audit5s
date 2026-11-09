@@ -1,0 +1,21 @@
+<nav class="subnav no-print" aria-label="เมนูจัดการระบบ">
+  <a href="/admin" class="{{ 'on' if path == '/admin' }}">ภาพรวม</a>
+  {% if user.role == 'admin' %}<a href="/admin/setup" class="{{ 'on' if path.startswith('/admin/setup') }}">เริ่มต้นใช้งาน</a>{% endif %}
+  <a href="/admin/queue" class="{{ 'on' if path.startswith('/admin/queue') }}">คิววิเคราะห์</a>
+  {% if can(user, 'rounds') %}<a href="/admin/rounds" class="{{ 'on' if path.startswith('/admin/rounds') }}">รอบการตรวจ</a>{% endif %}
+  {% if can(user, 'criteria') %}<a href="/admin/criteria" class="{{ 'on' if path.startswith('/admin/criteria') }}">หมวดและคะแนนเต็ม</a>
+  <a href="/admin/forms" class="{{ 'on' if path.startswith('/admin/forms') }}">แบบประเมิน 4 ระดับ</a>
+  <a href="/admin/checkpoints" class="{{ 'on' if path.startswith('/admin/checkpoints') }}">รายการตรวจ</a>{% endif %}
+  {% if user.role == 'admin' %}<a href="/admin/tv" class="{{ 'on' if path.startswith('/admin/tv') }}">จอแสดงผล</a>{% endif %}
+  {% if can(user, 'score') %}<a href="/admin/quality" class="{{ 'on' if path.startswith('/admin/quality') }}">ความแม่นของ AI</a>{% endif %}
+  {% if can(user, 'departments') %}<a href="/admin/departments" class="{{ 'on' if path.startswith('/admin/departments') }}">แผนก</a>
+  <a href="/admin/areas" class="{{ 'on' if path.startswith('/admin/areas') }}">จุดตรวจ</a>{% endif %}
+  {% if user.role == 'admin' %}
+  <a href="/admin/users" class="{{ 'on' if path.startswith('/admin/users') }}">ผู้ใช้และสิทธิ์</a>
+  <a href="/admin/settings" class="{{ 'on' if path.startswith('/admin/settings') }}">ตั้งค่าและ AI</a>
+  <a href="/admin/notifications" class="{{ 'on' if path.startswith('/admin/notifications') }}">การแจ้งเตือน</a>
+  <a href="/admin/cameras" class="{{ 'on' if path.startswith('/admin/cameras') }}">กล้อง</a>
+  {% endif %}
+  {% if can(user, 'storage') %}<a href="/admin/storage" class="{{ 'on' if path.startswith('/admin/storage') }}">พื้นที่และสำรองข้อมูล</a>{% endif %}
+  {% if can(user, 'logs') %}<a href="/admin/logs" class="{{ 'on' if path.startswith('/admin/logs') }}">บันทึกการใช้งาน</a>{% endif %}
+</nav>

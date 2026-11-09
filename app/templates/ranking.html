@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m %}
+{% block title %}อันดับ 5ส{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>อันดับ 5ส</h1>{% if rnd %}<p>{{ rnd.name }}{% if rnd.start_date %}, {{ rnd.start_date|d }} ถึง {{ rnd.end_date|d }}{% endif %}{{ ', ปิดรอบแล้ว' if rnd.status == 'closed' else ', ยังเปิดรับภาพ อันดับอาจเปลี่ยน' }}</p>{% endif %}</div>
+  {% if rnd and allowed %}
+  <div class="actions no-print">
+    <a class="btn small quiet" href="/dashboard?round={{ rnd.id }}">ภาพรวม</a>
+    <a class="btn small quiet" href="/tv" target="_blank" rel="noopener">จอแสดงผล</a>
+    <a class="btn small quiet" href="/trend">แนวโน้มข้ามรอบ</a>
+    <a class="btn small" href="/rounds/{{ rnd.id }}/report" target="_blank" rel="noopener">รายงานสำหรับพิมพ์</a>
+    {% if can(user, 'export') %}
+    <details class="menu">
+      <summary class="btn small">ส่งออกข้อมูล</summary>
+      <div class="menu-list">
+        <a href="/rounds/{{ rnd.id }}/export/scores.xlsx">Excel พร้อมภาพย่อ (.xlsx)</a>
+        <a href="/rounds/{{ rnd.id }}/export/ranking.csv">ตารางอันดับ (.csv)</a>
+        <a href="/rounds/{{ rnd.id }}/export/photos.csv">คะแนนและเหตุผลรายภาพ (.csv)</a>
+        {% if rnd.mode == 'checklist' %}<a href="/rounds/{{ rnd.id }}/export/checks.csv">ผลรายข้อของทุกภาพ (.csv)</a>
+        <a href="/rounds/{{ rnd.id }}/dataset.zip">ชุดข้อมูลภาพที่ยืนยันแล้ว สำหรับฝึกโมเดล (.zip)</a>{% endif %}
+        <a href="/actions.csv">งานแก้ไขทั้งหมด (.csv)</a>
+        <a href="/rounds/{{ rnd.id }}/export/data.json">ข้อมูลทั้งรอบสำหรับระบบอื่น (.json)</a>
+        <a href="/rounds/{{ rnd.id }}/report" target="_blank" rel="noopener">รายงานพร้อมรูป บันทึกเป็น PDF จากหน้าพิมพ์</a>
+        {% if can(user, 'storage') %}<a href="/admin/rounds/{{ rnd.id }}/backup.zip">ไฟล์สำรองพร้อมรูปทั้งหมด (.zip)</a>{% endif %}
+      </div>
+    </details>
+    {% endif %}
+  </div>
+  {% endif %}
+</div>
+{% if not rnd %}
+  <div class="empty"><h2>ยังไม่มีรอบการตรวจ</h2><p>อันดับจะขึ้นที่หน้านี้เมื่อมีรอบการตรวจและภาพได้รับคะแนนแล้ว</p></div>
+{% else %}
+<form method="get" class="filters no-print" data-autosubmit>
+  <label class="field"><span>รอบการตรวจ</span><select name="round">{% for r in rounds %}<option value="{{ r.id }}"{{ ' selected' if r.id == rnd.id }}>{{ r.name }}{{ ' (ปิดแล้ว)' if r.status == 'closed' }}</option>{% endfor %}</select></label>
+</form>
+{% if not allowed %}
+  <div class="empty"><h2>อันดับของรอบนี้ยังไม่เปิดให้ดู</h2><p>ผู้ดูแลระบบตั้งให้แสดงอันดับเมื่อปิดรอบการตรวจแล้ว</p></div>
+{% else %}
+<div class="stack">
+  {% if not ranking.ranked %}
+    <div class="empty"><h2>ยังไม่มีแผนกที่ถูกจัดอันดับ</h2><p>แผนกต้องมีภาพที่ให้คะแนนแล้วอย่างน้อย {{ rnd.min_photos }} ภาพ</p></div>
+  {% else %}
+  {% if ranking.groups %}
+  <p class="actions no-print" style="margin-bottom:10px"><span class="muted">แสดง</span>
+    <a class="btn small{{ ' primary' if not group else ' quiet' }}" href="/ranking?round={{ rnd.id }}">ทุกแผนก</a>
+    {% for g in ranking.groups %}<a class="btn small{{ ' primary' if group == g else ' quiet' }}" href="/ranking?round={{ rnd.id }}&group={{ g|urlencode }}">กลุ่ม{{ g }}</a>{% endfor %}</p>
+  {% endif %}
+  <ol class="rank-list">
+    {% for r in ranking.ranked %}
+    <li>{% set shown = r.group_rank if group else r.rank %}<a class="rank-row{{ ' top' if shown <= 3 }}" href="/rounds/{{ rnd.id }}/dept/{{ r.dept.id }}">
+      <span class="rank-no">{{ shown }}</span>
+      <span>
+        <span class="rank-name">{{ r.dept.name }}</span>{% if r.group and not group %} <span class="chip chip-plain">กลุ่ม{{ r.group }} อันดับ {{ r.group_rank }}</span>{% endif %}{% if group %} <span class="chip chip-plain">อันดับรวม {{ r.rank }}</span>{% endif %}<br>
+        <span class="rank-sub">{{ r.scored }} ภาพ, ต่ำสุด {{ r.low|num }}% สูงสุด {{ r.high|num }}%
+          {% if r.delta is not none %}<span class="{{ 'delta-up' if r.delta >= 0 else 'delta-down' }}">{{ 'เพิ่มขึ้น' if r.delta >= 0 else 'ลดลง' }} {{ r.delta|abs|num }} จากรอบก่อน</span>{% endif %}
+          {% if r.overridden %}, กรรมการปรับ {{ r.overridden }} ภาพ{% endif %}{% if r.replaced %}, แก้ไขแล้ว {{ r.replaced }} จุด{% endif %}{% if r.areas_required %}, จุดตรวจบังคับ {{ r.areas_covered }}/{{ r.areas_required }}{% endif %}{% if r.unverified %}, รอยืนยัน {{ r.unverified }} ภาพ{% endif %}{% if ranking.form %}<br><b>{{ form_status(r.avg) }}</b>{% if r.sheet_missing %}, แบบตรวจในพื้นที่ยังขาด {{ r.sheet_missing }} ข้อ{% endif %}{% endif %}</span>
+      </span>
+      <span class="rank-crit">{% for c in ranking.rubric %}<span title="{{ c.name }}">{{ c.name|short }} {{ r.crit[c.code]|num(0) }}%{{ m.bar(r.crit[c.code]) }}</span>{% endfor %}</span>
+      {{ m.tag(r.avg) }}
+    </a></li>
+    {% endfor %}
+  </ol>
+  {% endif %}
+
+  {% if ranking.unranked %}
+  <section>
+    <h2 style="margin-bottom:8px">ยังไม่ถูกจัดอันดับ</h2>
+    <div class="table-wrap"><table>
+      <tr><th>แผนก</th><th class="r">นับคะแนนแล้ว</th><th class="r">รอวิเคราะห์</th><th class="r">รอยืนยัน</th><th class="r">ใช้ไม่ได้หรือผิดพลาด</th><th>จุดตรวจบังคับที่ยังขาด</th>{% if ranking.form %}<th class="r">แบบตรวจในพื้นที่ยังขาด</th>{% endif %}<th class="r">คะแนนตอนนี้</th></tr>
+      {% for r in ranking.unranked %}
+      <tr><td><a href="/rounds/{{ rnd.id }}/dept/{{ r.dept.id }}">{{ r.dept.name }}</a></td><td class="r">{{ r.scored }}</td><td class="r">{{ r.waiting }}</td><td class="r">{{ r.unverified }}</td><td class="r">{{ r.rejected + r.errors }}</td><td>{{ r.missing|join(', ') if r.missing else '-' }}</td>{% if ranking.form %}<td class="r">{% if r.sheet_missing %}<a href="/sheet?round={{ rnd.id }}&dept={{ r.dept.id }}">{{ r.sheet_missing }} ข้อ</a>{% else %}-{% endif %}</td>{% endif %}<td class="r">{{ r.avg|num }}{{ '%' if r.avg is not none }}</td></tr>
+      {% endfor %}
+    </table></div>
+  </section>
+  {% endif %}
+  {% if ranking.idle %}
+  <p class="muted">ยังไม่ส่งภาพในรอบนี้: {% for r in ranking.idle %}{{ r.dept.name }}{{ ', ' if not loop.last }}{% endfor %}</p>
+  {% endif %}
+
+  <section class="panel panel-line">
+    <h3>คะแนนคิดอย่างไร</h3>
+    <ul class="tips">
+      {% if ranking.form %}<li>ใช้แบบประเมินของโรงงาน: 15 ข้อต่อประเภทพื้นที่ ข้อละ 1 (ไม่ดี) ถึง 4 (ดีมาก) ข้อที่ดูจากภาพได้ AI ให้ระดับจากภาพ (เฉลี่ยทุกภาพของแผนก) ข้อที่ต้องดูบันทึกหรือการปฏิบัติ กรรมการให้คะแนนใน <a href="/sheet?round={{ rnd.id }}">แบบตรวจในพื้นที่</a> (เกณฑ์ฉบับที่ {{ rnd.rule_rev or 0 }})</li>
+      <li>คะแนนแผนก = คะแนนที่ได้ ÷ คะแนนเต็ม × 100: ≥{{ settings.band_good|num }}% ผ่านและรักษาสภาพ, {{ settings.band_mid|num }}% ถึงต่ำกว่า {{ settings.band_good|num }}% ต้องมีแผนยกระดับ, ต่ำกว่า {{ settings.band_mid|num }}% แก้ไขเร่งด่วน{% if ranking.require_sheet %} แผนกจะถูกจัดอันดับเมื่อกรรมการให้คะแนนครบทุกข้อ{% endif %}</li>
+      {% elif rnd.mode == 'checklist' %}<li>AI ตรวจภาพทีละข้อตามรายการตรวจของโรงงาน แล้วรายงานว่า ผ่าน บกพร่องเล็กน้อย หรือบกพร่องมาก ระบบเป็นผู้คิดคะแนนจากแต้มของแต่ละข้อ AI ไม่ได้ให้คะแนนเอง (เกณฑ์ฉบับที่ {{ rnd.rule_rev or 0 }})</li>
+      {% else %}<li>AI ให้ระดับ 0 ถึง 4 ในแต่ละเกณฑ์ตามคำอธิบายระดับที่ผู้ดูแลตั้งไว้ แล้วระบบแปลงเป็นคะแนนตามคะแนนเต็มของเกณฑ์นั้น</li>{% endif %}
+      {% if not ranking.form %}<li>คะแนนของแผนกคือค่าเฉลี่ยของทุกภาพที่ให้คะแนนแล้ว ส่งภาพมากจึงไม่ได้เปรียบ แต่ภาพที่คะแนนต่ำจะดึงค่าเฉลี่ยลง</li>{% endif %}
+      <li>ถ้าคะแนนเฉลี่ยเท่ากัน แผนกที่ภาพคะแนนต่ำสุดสูงกว่าจะอยู่อันดับดีกว่า</li>
+      <li>ทุกภาพในรอบเดียวกันใช้เกณฑ์ชุดเดียวกัน และ AI ไม่ทราบว่าภาพเป็นของแผนกใด</li>
+      {% if ranking.verify_required %}<li>นับคะแนนเฉพาะภาพที่หัวหน้าหรือกรรมการดูแล้วยืนยัน ภาพที่ยังรอยืนยันจะถูกนับเมื่อยืนยันเสร็จ</li>{% endif %}
+      {% if ranking.require_coverage %}<li>แผนกต้องส่งภาพครบทุกจุดตรวจบังคับที่โรงงานกำหนด จึงจะถูกจัดอันดับ</li>{% endif %}
+      {% if settings.after_replaces %}<li>จุดที่ส่งภาพหลังแก้ไขแล้ว ระบบนับเฉพาะภาพล่าสุดของจุดนั้น การแก้ไขจริงจึงเห็นผลในคะแนนทันที</li>{% endif %}
+    </ul>
+  </section>
+</div>
+{% endif %}
+{% endif %}
+{% endblock %}

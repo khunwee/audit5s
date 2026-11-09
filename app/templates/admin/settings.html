@@ -1,0 +1,164 @@
+{% extends "base.html" %}
+{% block title %}ตั้งค่าและ AI{% endblock %}
+{% macro ai_slot(slot, title, hint) %}
+<fieldset class="panel ai-slot" data-slot="{{ slot }}" style="margin:0 0 14px">
+  <legend class="num" style="padding:0 6px">{{ title }}</legend>
+  <p class="muted">{{ hint }}</p>
+  <label class="field"><span>ผู้ให้บริการ</span>
+    <select name="{{ slot }}_type" data-f="type">
+      <option value="none"{{ ' selected' if s[slot ~ '_type'] == 'none' }}>ไม่ใช้</option>
+      <option value="gemini"{{ ' selected' if s[slot ~ '_type'] == 'gemini' }}>Google Gemini (AI Studio, มีโควตาฟรี)</option>
+      <option value="openai"{{ ' selected' if s[slot ~ '_type'] == 'openai' }}>แบบ OpenAI-compatible (Groq, OpenRouter, Ollama ในโรงงาน)</option>
+      <option value="demo"{{ ' selected' if s[slot ~ '_type'] == 'demo' }}>โหมดทดลอง (ไม่เรียก AI จริง)</option>
+    </select></label>
+  <label class="field" data-show="openai"><span>เติมที่อยู่ของผู้ให้บริการ <em>เลือกแล้วระบบกรอก Base URL ให้</em></span>
+    <select data-preset>
+      <option value="">เลือกผู้ให้บริการ หรือพิมพ์ Base URL เองด้านล่าง</option>
+      <option value="https://api.groq.com/openai/v1">Groq (ฟรี ไม่ต้องผูกบัตร)</option>
+      <option value="https://api.mistral.ai/v1">Mistral (แผนฟรี Experiment ต้องยืนยันเบอร์โทร)</option>
+      <option value="https://openrouter.ai/api/v1">OpenRouter (รุ่นที่ลงท้าย :free)</option>
+      <option value="http://localhost:11434/v1">Ollama บนเครื่องเดียวกับระบบ (ไม่ต้องใช้ key)</option>
+    </select></label>
+  <div data-show="gemini openai">
+    <label class="field"><span>Base URL <em data-show="gemini">เว้นว่างได้สำหรับ Gemini</em><em data-show="openai">เช่น https://api.groq.com/openai/v1 หรือ https://openrouter.ai/api/v1 หรือ http://localhost:11434/v1</em></span>
+      <input type="url" name="{{ slot }}_base" data-f="base" value="{{ s[slot ~ '_base'] }}" maxlength="300" autocomplete="off"></label>
+    <label class="field"><span>API key <em>{% if s[slot ~ '_key'] %}บันทึกไว้แล้ว (ลงท้าย {{ s[slot ~ '_key'][-4:] }}) เว้นว่างเพื่อใช้ค่าเดิม{% else %}ยังไม่ได้ใส่{% endif %}</em></span>
+      <input type="password" name="{{ slot }}_key" data-f="key" maxlength="400" autocomplete="new-password"></label>
+    {% if s[slot ~ '_key'] %}<label class="check"><input type="checkbox" name="{{ slot }}_key_clear" value="1"><span>ลบ API key ที่บันทึกไว้</span></label>{% endif %}
+    <label class="field"><span>โมเดล <em>ต้องเป็นรุ่นที่รับภาพได้ กดดึงรายชื่อเพื่อเลือกจากรุ่นที่ key นี้ใช้ได้จริง</em></span>
+      <input type="text" name="{{ slot }}_model" data-f="model" value="{{ s[slot ~ '_model'] }}" maxlength="120" autocomplete="off"></label>
+    <label class="field" data-pick-wrap hidden><span>เลือกจากรายชื่อที่ดึงมา <em>เลือกแล้วชื่อจะถูกใส่ในช่องโมเดลด้านบน</em></span>
+      <select data-pick></select></label>
+    <div class="actions">
+      <button type="button" class="btn small" data-act="models">ดึงรายชื่อโมเดล</button>
+      <button type="button" class="btn small" data-act="test">ทดสอบด้วยภาพตัวอย่าง</button>
+    </div>
+    <p data-out role="status" style="margin:10px 0 0"></p>
+  </div>
+  <p class="note red" data-show="demo">โหมดทดลองให้คะแนนแบบสุ่มจากไฟล์ภาพ ใช้ลองขั้นตอนของระบบเท่านั้น ห้ามใช้จัดอันดับจริง</p>
+</fieldset>
+{% endmacro %}
+{% block content %}
+<div class="page-head"><div><h1>ตั้งค่าและ AI</h1></div></div>
+{% include "admin/_nav.html" %}
+<form method="post" action="/admin/settings" class="stack" id="settings-form">
+  <section class="panel">
+    <h2>ทั่วไป</h2>
+    <label class="field"><span>ชื่อโรงงานหรือหน่วยงาน <em>แสดงที่หัวเว็บและหัวรายงาน</em></span><input type="text" name="org_name" value="{{ s.org_name }}" maxlength="120" required></label>
+    <label class="field"><span>ที่อยู่เว็บของระบบ <em>ใช้ทำลิงก์ในข้อความแจ้งเตือน เช่น https://ชื่อบริการ.onrender.com</em></span><input type="url" name="public_url" value="{{ s.public_url }}" maxlength="200" placeholder="https://"></label>
+    <label class="field"><span>การแสดงอันดับให้ตัวแทนแผนก</span>
+      <select name="ranking_visibility">
+        <option value="always"{{ ' selected' if s.ranking_visibility == 'always' }}>แสดงตลอด แม้รอบยังเปิดอยู่</option>
+        <option value="closed"{{ ' selected' if s.ranking_visibility == 'closed' }}>แสดงเมื่อปิดรอบแล้วเท่านั้น</option>
+      </select></label>
+    <label class="check"><input type="checkbox" name="member_see_all" value="1"{{ ' checked' if s.member_see_all }}><span>ให้ตัวแทนแผนกดูภาพและผลคะแนนของแผนกอื่นได้ <em class="muted">(ช่วยให้เห็นตัวอย่างที่ดีและตรวจสอบความยุติธรรมกันเองได้)</em></span></label>
+    <label class="check"><input type="checkbox" name="allow_gallery" value="1"{{ ' checked' if s.allow_gallery }}><span>ให้เลือกรูปจากคลังภาพในเครื่องได้ <em class="muted">(ปิดไว้ = มีเฉพาะปุ่มถ่ายจากกล้อง ลดการใช้รูปเก่า)</em></span></label>
+    <div class="grid-2">
+      <label class="field"><span>ภาพจากคลังภาพต้องถ่ายไว้ไม่เกินกี่ชั่วโมง <em>0 = ไม่ตรวจ ระบบอ่านเวลาถ่ายจากไฟล์ภาพ</em></span><input type="number" name="gallery_max_age_h" value="{{ s.gallery_max_age_h }}" min="0" max="8760"></label>
+      <label class="field"><span>ภาพที่ถ่ายไว้นานเกินกำหนด</span><select name="gallery_stale"><option value="flag"{{ ' selected' if s.gallery_stale != 'reject' }}>รับ แต่ติดป้ายให้กรรมการเห็น</option><option value="reject"{{ ' selected' if s.gallery_stale == 'reject' }}>ไม่รับ ให้ถ่ายใหม่</option></select></label>
+      <label class="field"><span>เตือนแผนกที่ภาพยังไม่ครบ ก่อนวันสิ้นสุดรอบกี่วัน <em>0 = ไม่เตือน ส่งไปยังช่องทางของแผนกที่รับเรื่องเปิดและปิดรอบ</em></span><input type="number" name="dept_remind_days" value="{{ s.dept_remind_days }}" min="0" max="30"></label>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>การให้คะแนนและการแสดงผล</h2>
+    <label class="field"><span>ประเภทพื้นที่ที่ให้เลือกตอนส่งภาพ <em>บรรทัดละ 1 ประเภท AI ใช้ข้อมูลนี้ประกอบ เช่น สำนักงานกับสายการผลิตมีสภาพปกติต่างกัน</em></span>
+      <textarea name="area_types" rows="7" required>{{ s.area_types|join('\n') }}</textarea></label>
+    <div class="grid-2">
+      <label class="field"><span>คะแนนตั้งแต่กี่ % แสดงสีเขียว</span><input type="number" name="band_good" value="{{ s.band_good }}" min="1" max="100"></label>
+      <label class="field"><span>คะแนนตั้งแต่กี่ % แสดงสีเหลือง <em>ต่ำกว่านี้เป็นสีแดง</em></span><input type="number" name="band_mid" value="{{ s.band_mid }}" min="0" max="99"></label>
+    </div>
+    <label class="field"><span>วิธีให้คะแนนตั้งต้นของรอบที่สร้างใหม่</span>
+      <select name="scoring_mode">
+        <option value="checklist"{{ ' selected' if s.scoring_mode == 'checklist' }}>รายการตรวจ: AI ตรวจทีละข้อ ระบบคิดคะแนนตามกติกาของโรงงาน (ตรวจสอบย้อนได้รายข้อ)</option>
+        <option value="level"{{ ' selected' if s.scoring_mode != 'checklist' }}>ระดับ 0 ถึง 4: AI เลือกระดับของแต่ละหมวด</option>
+      </select></label>
+    <label class="check"><input type="checkbox" name="auto_actions" value="1"{{ ' checked' if s.auto_actions }}><span>เมื่อยืนยันผล ให้สร้างงานแก้ไขจากข้อที่ไม่ผ่านโดยอัตโนมัติ <em class="muted">(โหมดรายการตรวจ)</em></span></label>
+    <div class="grid-2">
+      <label class="field"><span>กำหนดเสร็จของข้อบกพร่องมาก (วัน)</span><input type="number" name="action_due_days_major" value="{{ s.action_due_days_major }}" min="0" max="365"></label>
+      <label class="field"><span>กำหนดเสร็จของข้อบกพร่องเล็กน้อย (วัน)</span><input type="number" name="action_due_days" value="{{ s.action_due_days }}" min="0" max="365"></label>
+    </div>
+    <label class="check"><input type="checkbox" name="allow_free_area" value="1"{{ ' checked' if s.allow_free_area }}><span>ให้ส่งภาพของจุดที่ไม่อยู่ในรายการจุดตรวจได้ โดยพิมพ์ชื่อเอง <em class="muted">(ปิดไว้ = ส่งได้เฉพาะจุดตรวจที่โรงงานกำหนด สำหรับแผนกที่กำหนดจุดไว้แล้ว)</em></span></label>
+    <label class="check"><input type="checkbox" name="require_coverage" value="1"{{ ' checked' if s.require_coverage }}><span>จัดอันดับเฉพาะแผนกที่ส่งภาพครบทุกจุดตรวจบังคับ <em class="muted">(ทุกแผนกถูกวัดจากจุดที่โรงงานเลือก ไม่ใช่จุดที่แผนกเลือกเอง)</em></span></label>
+    <label class="check"><input type="checkbox" name="verify_required" value="1"{{ ' checked' if s.verify_required }}><span>นับคะแนนเฉพาะภาพที่หัวหน้าหรือกรรมการยืนยันแล้ว <em class="muted">(AI เสนอคะแนน คนเป็นผู้รับรอง ปิดไว้ = นับทันทีที่ AI ให้คะแนน และยืนยันภายหลังได้)</em></span></label>
+    <label class="check"><input type="checkbox" name="after_replaces" value="1"{{ ' checked' if s.after_replaces }}><span>จุดที่ส่งภาพหลังแก้ไขแล้ว ให้นับเฉพาะภาพล่าสุด <em class="muted">(แผนกที่ลงมือแก้ไขจริงจะได้คะแนนดีขึ้นทันที ปิดไว้ = นับทุกภาพ)</em></span></label>
+  </section>
+
+  <section>
+    <h2 style="margin-bottom:10px">AI ที่ใช้วิเคราะห์ภาพ</h2>
+    {{ ai_slot('ai1', 'AI หลัก', 'ระบบเรียกตัวนี้ก่อนทุกครั้ง') }}
+    {{ ai_slot('ai2', 'AI สำรอง 1', 'ใช้ทันทีเมื่อ AI หลักเกินโควตา ขัดข้อง หรือตั้งค่าผิด ควรเป็นคนละผู้ให้บริการกับตัวหลัก') }}
+    {{ ai_slot('ai3', 'AI สำรอง 2', 'ใช้เมื่อทั้ง AI หลักและ AI สำรอง 1 ใช้ไม่ได้ ควรเป็นผู้ให้บริการรายที่สาม ไม่ใส่ก็ได้') }}
+    <div class="panel">
+      <div class="grid-2">
+        <label class="field"><span>AI หลัก: เรียกได้กี่ครั้งต่อนาที <em>ตั้งให้ต่ำกว่าโควตาของ key</em></span><input type="number" name="ai_rpm" value="{{ s.ai_rpm }}" min="1" max="60"></label>
+        <label class="field"><span>AI หลัก: เพดานต่อวัน <em>วันนี้ใช้ไป {{ used_today }} ครั้ง, 0 = ไม่จำกัด</em></span><input type="number" name="ai_daily" value="{{ s.ai_daily }}" min="0"></label>
+        <label class="field"><span>AI สำรอง 1: เรียกได้กี่ครั้งต่อนาที</span><input type="number" name="ai2_rpm" value="{{ s.ai2_rpm }}" min="1" max="60"></label>
+        <label class="field"><span>AI สำรอง 1: เพดานต่อวัน <em>วันนี้ใช้ไป {{ used.ai2 }} ครั้ง, 0 = ไม่จำกัด</em></span><input type="number" name="ai2_daily" value="{{ s.ai2_daily }}" min="0"></label>
+        <label class="field"><span>AI สำรอง 2: เรียกได้กี่ครั้งต่อนาที</span><input type="number" name="ai3_rpm" value="{{ s.ai3_rpm }}" min="1" max="60"></label>
+        <label class="field"><span>AI สำรอง 2: เพดานต่อวัน <em>วันนี้ใช้ไป {{ used.ai3 }} ครั้ง, 0 = ไม่จำกัด</em></span><input type="number" name="ai3_daily" value="{{ s.ai3_daily }}" min="0"></label>
+        <label class="field"><span>วิเคราะห์พร้อมกันกี่ภาพ <em>1 ถึง 4 อัตราต่อนาทีข้างบนยังเป็นเพดานรวม</em></span><input type="number" name="ai_workers" value="{{ s.ai_workers }}" min="1" max="4"></label>
+        <label class="field"><span>รอคำตอบจาก AI นานสุดกี่วินาทีต่อครั้ง <em>เกินนี้ถือว่าไม่ตอบ แล้วใช้ AI สำรองหรือลองใหม่</em></span><input type="number" name="ai_timeout" value="{{ s.ai_timeout }}" min="20" max="300"></label>
+        <label class="field"><span>ลองใหม่สูงสุดกี่ครั้งต่อภาพ <em>นับเฉพาะครั้งที่ล้มเหลวเพราะภาพนั้นเอง</em></span><input type="number" name="ai_max_attempts" value="{{ s.ai_max_attempts }}" min="1" max="10"></label>
+        <label class="field"><span>จำนวนรอบที่ AI ประเมินต่อภาพ</span>
+          <select name="ai_passes">
+            <option value="1"{{ ' selected' if s.ai_passes != 2 }}>1 รอบ (ประหยัดโควตา)</option>
+            <option value="2"{{ ' selected' if s.ai_passes == 2 }}>2 รอบแล้วเทียบกัน (ใช้โควตาสองเท่า)</option>
+          </select></label>
+      </div>
+      <details class="edit" style="margin:4px 0 10px">
+        <summary>ผู้ให้บริการฟรีที่ใช้กับโปรแกรมนี้ได้ และวิธีตั้งอัตรา</summary>
+        <div class="table-wrap" style="margin-top:8px"><table>
+          <tr><th>ผู้ให้บริการ</th><th>วิธีใส่ในโปรแกรม</th><th>ข้อควรรู้ของแผนฟรี</th></tr>
+          <tr><td>Google Gemini<br><span class="muted">aistudio.google.com</span></td><td>ผู้ให้บริการ: Google Gemini ใส่ API key แล้วกดดึงรายชื่อโมเดล เลือกรุ่น Flash</td><td>โควตาต่างกันตามรุ่น ดูตัวเลขของ key ที่เมนู Rate Limit โควตาต่อวันเริ่มรอบใหม่ประมาณ 14:00 ถึง 15:00 น. เวลาไทย</td></tr>
+          <tr><td>Groq<br><span class="muted">console.groq.com</span></td><td>ผู้ให้บริการ: แบบ OpenAI-compatible เลือก Groq กดดึงรายชื่อโมเดล ระบบจะทดสอบว่ารุ่นใดรับภาพได้</td><td>จำกัดจำนวนคำต่อนาทีด้วย ภาพหนึ่งใบพร้อมรายการตรวจใช้มาก จึงควรตั้งอัตราไว้ 1 ถึง 2 ครั้งต่อนาที ดูตัวเลขจริงที่ Settings, Limits</td></tr>
+          <tr><td>Mistral<br><span class="muted">console.mistral.ai</span></td><td>ผู้ให้บริการ: แบบ OpenAI-compatible เลือก Mistral กดดึงรายชื่อโมเดล เลือกรุ่นที่รับภาพได้</td><td>แผน Experiment ต้องยืนยันเบอร์โทร และข้อมูลที่ส่งอาจถูกใช้ฝึกโมเดล เริ่มที่ 6 ครั้งต่อนาที</td></tr>
+          <tr><td>OpenRouter<br><span class="muted">openrouter.ai</span></td><td>ผู้ให้บริการ: แบบ OpenAI-compatible เลือก OpenRouter เลือกรุ่นที่ลงท้าย :free</td><td>รุ่นฟรีได้ประมาณ 50 ครั้งต่อวัน ตั้งเพดานต่อวันไว้ 45 เหมาะเป็นตัวสุดท้าย</td></tr>
+        </table></div>
+        <p class="muted" style="margin-top:8px">ตัวเลขของแผนฟรีเปลี่ยนได้โดยผู้ให้บริการ ให้ยึดตัวเลขในหน้าบัญชีของ key เสมอ ทุกช่องกด ทดสอบด้วยภาพตัวอย่าง ก่อนบันทึก ถ้าตั้งอัตราสูงเกินจริง ระบบจะชะลอเองเมื่อถูกแจ้งว่าเรียกถี่เกิน แต่จะเสียเวลารอ ภาพที่ได้คะแนนจาก AI สำรองจะมีป้ายบอก และสั่งให้ AI หลักวิเคราะห์ใหม่ได้ที่หน้า คิววิเคราะห์ เพื่อให้ทุกแผนกถูกวัดด้วยโมเดลเดียวกัน</p>
+      </details>
+      <p class="muted">แบบ 2 รอบ: ถ้าสองรอบให้ระดับต่างกัน ระบบยึดระดับที่ต่ำกว่า และถ้าต่างกันมาก จะติดป้ายให้กรรมการตรวจภาพนั้น ช่วยจับภาพที่ AI ตัดสินไม่นิ่ง</p>
+      <label class="field"><span>มาตรฐานเฉพาะของโรงงานที่ต้องการให้ AI ยึด <em>ไม่บังคับ ใช้กับทุกเกณฑ์และทุกภาพ</em></span>
+        <textarea name="ai_extra" rows="4" maxlength="3000" placeholder="เช่น ทางเดินต้องมีเส้นสีเหลืองกว้าง 10 ซม. ถังขยะแยกสี: เขียวทั่วไป เหลืองรีไซเคิล แดงอันตราย พาเลทวางซ้อนได้ไม่เกิน 3 ชั้น">{{ s.ai_extra }}</textarea></label>
+      <p class="muted">โควตาฟรีของแต่ละ key ดูได้ในหน้าบัญชีของผู้ให้บริการ (Gemini: aistudio.google.com เมนู Rate limit) ตั้งอัตราต่อนาทีและเพดานต่อวันให้ต่ำกว่าตัวเลขในหน้านั้นเล็กน้อย ถ้า AI หลักเกินโควตา ระบบจะใช้ AI สำรอง 1 แล้วจึง AI สำรอง 2 ตามลำดับทันที ถ้าทุกตัวใช้ไม่ได้ ภาพจะรอในคิวและเดินต่อเองเมื่อโควตากลับมา ไม่มีการคิดเงิน ตราบใดที่ key นั้นไม่ได้ผูกการชำระเงิน เพดานต่อวันนับเฉพาะครั้งที่ AI รับงานไปทำจริง <a href="/admin/queue">ดูสถานะคิวและผู้ให้บริการ</a></p>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>คิววิเคราะห์และการกัน host หลับ</h2>
+    <p class="muted" style="margin-bottom:10px">host ฟรีอย่าง Render ปิดบริการเมื่อไม่มีคนเปิดเว็บ 15 นาที ภาพที่ยังรอ AI จะไม่ถูกทำต่อจนกว่าจะมีคนเปิดเว็บอีกครั้ง ตัวเลือกนี้ให้ระบบเรียกที่อยู่เว็บของตัวเองทุก 10 นาทีเพื่อไม่ให้หลับในช่วงที่จำเป็น</p>
+    <div class="grid-2">
+      <label class="field"><span>กัน host หลับ</span>
+        <select name="keep_awake">
+          <option value="queue"{{ ' selected' if s.keep_awake == 'queue' }}>เฉพาะขณะที่คิวยังมีภาพค้าง (แนะนำ)</option>
+          <option value="hours"{{ ' selected' if s.keep_awake == 'hours' }}>ขณะคิวมีภาพค้าง และตลอดช่วงเวลาที่ตั้ง</option>
+          <option value="off"{{ ' selected' if s.keep_awake == 'off' }}>ไม่ต้อง (เครื่องในโรงงาน หรือ host ที่ไม่หลับ)</option>
+        </select></label>
+      <label class="field"><span>ช่วงเวลาที่ให้ระบบตื่นตลอด <em>เวลาไทย เช่น 07:00-18:00 ใช้กับตัวเลือกที่สอง</em></span><input name="keep_awake_hours" value="{{ s.keep_awake_hours }}" maxlength="11" placeholder="07:00-18:00" inputmode="numeric"></label>
+      <label class="field"><span>แจ้งผู้ดูแลเมื่อมีภาพรอ AI นานเกินกี่นาที <em>0 = ไม่แจ้ง</em></span><input type="number" name="queue_alert_min" value="{{ s.queue_alert_min }}" min="0" max="1440"></label>
+    </div>
+    {% if awake.url %}<p class="muted">ที่อยู่ที่ระบบใช้เรียกตัวเอง: {{ awake.url }}/healthz ({{ 'host แจ้งมาให้เอง' if awake.source == 'host' else 'จากช่อง ที่อยู่เว็บของระบบ ด้านบน' }}){% if awake.at %} เรียกล่าสุด {{ awake.at|dt }} {{ 'สำเร็จ' if awake.ok else 'ไม่สำเร็จ: ' ~ awake.detail }}{% endif %}</p>
+    {% else %}<p class="note">ระบบยังไม่รู้ที่อยู่เว็บของตัวเอง จึงกัน host หลับไม่ได้ ใส่ ที่อยู่เว็บของระบบ ที่ด้านบนของหน้านี้ (เช่น https://ชื่อบริการ.onrender.com) แล้วบันทึก</p>{% endif %}
+    <p class="muted">ช่วงเวลาที่ตั้งให้ตื่นตลอดใช้ชั่วโมงทำงานของ host ต่อเนื่อง Render แบบฟรีให้เดือนละ 750 ชั่วโมงรวมทุกบริการในบัญชี ตั้งเฉพาะช่วงเวลาทำงานจริง</p>
+  </section>
+
+  <section class="panel">
+    <h2>ภาพและพื้นที่จัดเก็บ</h2>
+    <div class="grid-2">
+      <label class="field"><span>ด้านยาวสุดของภาพที่เก็บ (พิกเซล) <em>1280 ชัดพอสำหรับ AI และรายงาน</em></span><input type="number" name="img_max_side" value="{{ s.img_max_side }}" min="640" max="2400" step="20"></label>
+      <label class="field"><span>คุณภาพ JPEG <em>50 ถึง 92</em></span><input type="number" name="img_quality" value="{{ s.img_quality }}" min="50" max="92"></label>
+      <label class="field"><span>ความกว้างที่ขอจากเว็บแคม (พิกเซล) <em>กล้องจะให้ค่าที่ใกล้ที่สุดที่ทำได้</em></span><input type="number" name="webcam_width" value="{{ s.webcam_width }}" min="640" max="3840" step="10"></label>
+      <label class="field"><span>งบพื้นที่ (MB) <em>Neon ฟรีให้ 500 MB ต่อโปรเจกต์ ตั้ง 350 เพื่อเหลือที่ให้ระบบฐานข้อมูล</em></span><input type="number" name="storage_budget_mb" value="{{ s.storage_budget_mb }}" min="20"></label>
+      <label class="field"><span>ลบภาพเต็มที่เก่ากว่ากี่วัน <em>0 = ไม่ลบตามอายุ</em></span><input type="number" name="retention_days" value="{{ s.retention_days }}" min="0" max="3650"></label>
+      <label class="field"><span>ความจุฐานข้อมูลที่ host ให้ (MB) <em>Neon ฟรี 500 ระบบเทียบขนาดจริงของฐานข้อมูลกับค่านี้แล้วแจ้งผู้ดูแล</em></span><input type="number" name="host_limit_mb" value="{{ s.host_limit_mb }}" min="20"></label>
+      <label class="field"><span>เริ่มแจ้งผู้ดูแลเมื่อใช้พื้นที่ถึงกี่ %</span><input type="number" name="storage_warn_pct" value="{{ s.storage_warn_pct }}" min="10" max="99"></label>
+      <label class="field"><span>จำนวนภาพสูงสุดต่อแผนกต่อรอบ <em>0 = ไม่จำกัด</em></span><input type="number" name="max_photos_per_dept" value="{{ s.max_photos_per_dept }}" min="0"></label>
+      <label class="field"><span>เตือนให้สำรองก่อนภาพครบอายุกี่วัน <em>0 = ไม่เตือน</em></span><input type="number" name="backup_remind_days" value="{{ s.backup_remind_days }}" min="0" max="365"></label>
+    </div>
+    <label class="check"><input type="checkbox" name="purge_requires_backup" value="1"{{ ' checked' if s.purge_requires_backup }}><span>ลบอัตโนมัติเฉพาะภาพที่สำรองแล้วเท่านั้น <em class="muted">(แนะนำให้เปิดไว้ ถ้าพื้นที่เต็มและยังไม่สำรอง ระบบจะหยุดรับภาพแทนการลบ)</em></span></label>
+    <p class="muted">การลบอัตโนมัติลบเฉพาะไฟล์ภาพเต็ม คะแนน เหตุผล คำแนะนำ และภาพย่อของทุกภาพยังอยู่ในระบบ</p>
+  </section>
+
+  <div class="send-bar"><button class="btn primary big">บันทึกการตั้งค่า</button></div>
+</form>
+{% endblock %}

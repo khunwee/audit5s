@@ -1,0 +1,167 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m %}
+{% block title %}{{ p.area_name }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>{{ p.area_name }}</h1><p>{{ p.department.name }}, {{ rnd.name }}</p></div>
+  <div class="actions no-print"><a class="btn small quiet" href="/photos?round={{ rnd.id }}&dept={{ p.department_id }}">กลับไปรายการภาพ</a></div>
+</div>
+<div class="photo-view" {% if p.status in ('pending', 'processing') %}data-poll="{{ p.id }}"{% endif %}>
+  <div class="stack">
+    <div class="shot">{{ m.shot(p, '/photos/' ~ p.id ~ '/image') }}</div>
+    {% if p.status == 'done' and (p.analysis or {}).mode == 'checklist' %}<p class="muted" style="margin-top:6px">กรอบสีแดงและเหลืองคือจุดที่ AI ชี้ว่าไม่ผ่าน ตามรหัสข้อ{% if zones %} กรอบสีน้ำเงินคือโซนที่โรงงานกำหนด{% endif %} ตำแหน่งกรอบเป็นค่าประมาณจาก AI</p>{% endif %}
+    <section class="panel">
+      <dl class="meta-list">
+        <dt>ภาพเลขที่</dt><dd>{{ p.id }}</dd>
+        <dt>จุดตรวจ</dt><dd>{{ 'จุดที่โรงงานกำหนด' if p.area_id else 'จุดที่ผู้ส่งตั้งชื่อเอง' }}</dd>
+        <dt>ประเภทพื้นที่</dt><dd>{{ area_label(p.area_type) }}</dd>
+        <dt>แหล่งภาพ</dt><dd>{{ SOURCES.get(p.source or 'mobile', '-') }}</dd>
+        <dt>ผู้ส่ง</dt><dd>{{ p.uploader_name or '-' }}</dd>
+        <dt>ส่งเมื่อ</dt><dd>{{ p.created_at|dt }}</dd>
+        {% if p.shot_at %}<dt>ถ่ายเมื่อ</dt><dd>{{ p.shot_at.strftime('%d/%m/%Y %H:%M') }}{% if p.stale %} <span class="chip chip-error">ถ่ายไว้นานแล้ว</span>{% endif %}</dd>{% endif %}
+        {% if p.note %}<dt>หมายเหตุ</dt><dd>{{ p.note }}</dd>{% endif %}
+        {% if p.analyzed_at %}<dt>วิเคราะห์เมื่อ</dt><dd>{{ p.analyzed_at|dt }}</dd><dt>โมเดล</dt><dd>{{ p.model or '-' }}{% if p.ai_slot in ('ai2', 'ai3') %} <span class="chip chip-plain">AI สำรอง {{ '1' if p.ai_slot == 'ai2' else '2' }}</span>{% endif %}</dd>{% endif %}
+        {% if p.verified_at %}<dt>ยืนยันผล</dt><dd>{{ p.verified_by }} เมื่อ {{ p.verified_at|dt }}</dd>{% elif p.status == 'done' %}<dt>ยืนยันผล</dt><dd>ยังไม่มีคนยืนยัน</dd>{% endif %}
+        {% if not p.has_image %}<dt>ไฟล์ภาพ</dt><dd>ภาพเต็มถูกลบตามนโยบายพื้นที่เมื่อ {{ p.purged_at|d }} เหลือภาพย่อ</dd>{% endif %}
+      </dl>
+    </section>
+  </div>
+  <div class="stack">
+    <section class="panel">
+      <div class="score-head">
+        {{ m.tag(p.percent if p.status == 'done' else none, true) }}
+        <div>{% if p.status == 'done' %}<span class="of">{{ p.score|num }} / {{ p.max_score|num }} คะแนน</span><br>{% endif %}{{ m.chip(p) }}</div>
+      </div>
+      {% if p.review_flag %}<p class="note" style="margin-top:12px">AI ประเมินภาพนี้สองรอบแล้วได้ผลต่างกันมาก ระบบยึดระดับที่ต่ำกว่าไว้ก่อน ควรให้กรรมการดูภาพแล้วยืนยันหรือปรับคะแนน</p>{% endif %}
+      {% if before or after or can_fix %}
+      <div class="pair">
+        {% if before %}<a href="/photos/{{ before.id }}"><img src="/photos/{{ before.id }}/thumb" alt=""><span>ก่อนแก้ไข{% if before.percent is not none %} {{ before.percent|num }}%{% endif %}</span></a>{% endif %}
+        {% if after %}<a href="/photos/{{ after.id }}"><img src="/photos/{{ after.id }}/thumb" alt=""><span>หลังแก้ไข{% if after.percent is not none %} {{ after.percent|num }}%{% endif %}</span></a>{% endif %}
+        {% if before and before.percent is not none and p.percent is not none %}<p class="{{ 'delta-up' if p.percent >= before.percent else 'delta-down' }}">{{ 'ดีขึ้น' if p.percent >= before.percent else 'ลดลง' }} {{ (p.percent - before.percent)|abs|num }} จุดจากภาพก่อนแก้ไข</p>{% endif %}
+        {% if can_fix and not after and p.status in ('done', 'rejected') %}<a class="btn small no-print" href="/capture?after={{ p.id }}">ส่งภาพหลังแก้ไขของจุดนี้</a>{% endif %}
+      </div>
+      {% endif %}
+      {% if p.provider == 'demo' %}<p class="note red" style="margin-top:12px">คะแนนนี้มาจากโหมดทดลอง ไม่ใช่ AI จริง ห้ามใช้จัดอันดับ</p>{% endif %}
+    </section>
+    <section class="panel">
+      <h2>เหตุผลและคำแนะนำรายเกณฑ์</h2>
+      {{ m.analysis(p, false, wait) }}
+      {% set a = p.analysis or {} %}
+      {% if p.status == 'done' and a.top_actions %}
+      <div class="crit"><h3>ควรทำก่อน</h3><ol class="todo">{% for x in a.top_actions %}<li>{{ x }}</li>{% endfor %}</ol></div>
+      {% endif %}
+    </section>
+
+    {% if p.appeal_status or (can_fix and p.status in ('done', 'rejected')) %}
+    <section class="panel no-print" id="appeal"{% if p.appeal_status == 'open' %} style="border-color:var(--tape);border-width:2px"{% endif %}>
+      <h2>ขอทบทวนผล</h2>
+      {% if p.appeal_status %}
+      <p><span class="chip {{ 'chip-pending' if p.appeal_status == 'open' else 'chip-done' }}">{{ 'รอกรรมการทบทวน' if p.appeal_status == 'open' else 'ทบทวนแล้ว' }}</span>
+        <span class="muted">ขอโดย {{ p.appeal_by }} เมื่อ {{ p.appeal_at|dt }}</span></p>
+      <p style="white-space:pre-line"><b>เหตุผลของแผนก</b>
+{{ p.appeal_note }}</p>
+      {% if p.appeal_status == 'resolved' %}<p style="white-space:pre-line"><b>คำตอบของกรรมการ</b> <span class="muted">{{ p.appeal_closed_by }}, {{ p.appeal_closed_at|dt }}</span>
+{{ p.appeal_reply }}</p>{% endif %}
+      {% endif %}
+      {% if p.appeal_status == 'open' and can(user, 'score') %}
+        {% if can_verify %}
+        <form method="post" action="/admin/photos/{{ p.id }}/appeal-reply">
+          <label class="field"><span>คงผลเดิม: คำอธิบายถึงแผนก</span><textarea name="reply" required minlength="5" maxlength="1000" placeholder="เช่น ในภาพยังเห็นกล่องวางในทางเดินด้านซ้าย"></textarea></label>
+          <button class="btn small">ตอบและคงผลเดิม</button>
+        </form>
+        <p class="muted" style="margin-top:6px">ถ้าเห็นด้วยกับแผนก ใช้ ปรับคะแนนด้วยกรรมการ ด้านล่าง เหตุผลที่ปรับจะเป็นคำตอบถึงแผนก</p>
+        {% else %}<p class="note">ภาพนี้คุณเป็นผู้ส่ง จึงต้องให้กรรมการคนอื่นทบทวน</p>{% endif %}
+      {% elif p.appeal_status != 'open' and can_fix and p.status in ('done', 'rejected') %}
+      <details class="edit add"><summary>{{ 'ขอทบทวนอีกครั้ง' if p.appeal_status else 'เห็นว่าผลไม่ตรงกับสภาพจริง ขอให้กรรมการทบทวน' }}</summary>
+        <form method="post" action="/photos/{{ p.id }}/appeal">
+          <label class="field"><span>ผลข้อใดไม่ตรง และเพราะอะไร</span><textarea name="note" required minlength="10" maxlength="1000" placeholder="เช่น ข้อ C04: กล่องที่เห็นอยู่ในพื้นที่วางของ ไม่ได้อยู่ในทางเดิน"></textarea></label>
+          <button class="btn small primary">ส่งคำขอทบทวน</button>
+        </form></details>
+      {% endif %}
+    </section>
+    {% endif %}
+
+    {% if can(user, 'score') %}
+    <section class="panel no-print">
+      <h2>สำหรับกรรมการ</h2>
+      <div class="actions">
+        <form method="post" action="/admin/photos/{{ p.id }}/reanalyze" class="inline"><button class="btn small"{{ ' disabled' if not p.has_image }}>ให้ AI วิเคราะห์ใหม่</button></form>
+        {% if can_verify and p.status == 'done' and not p.verified_at %}<form method="post" action="/admin/photos/{{ p.id }}/verify" class="inline"><button class="btn small primary">ดูภาพแล้ว ยืนยันคะแนนนี้</button></form>{% endif %}
+      </div>
+      {% if not can_verify %}<p class="muted" style="margin-top:8px">ภาพนี้คุณเป็นผู้ส่ง จึงต้องให้หัวหน้าหรือกรรมการคนอื่นยืนยันและปรับคะแนน</p>{% else %}
+      <details class="edit" style="margin-top:8px">
+        <summary><b>ปรับคะแนนด้วยกรรมการ</b></summary>
+        <form method="post" action="/admin/photos/{{ p.id }}/override">
+          <p class="muted">ใช้เมื่อ AI ประเมินพลาดอย่างชัดเจน ระบบจะเก็บผลเดิมของ AI และแสดงในรายงานว่าภาพนี้ถูกปรับ</p>
+          {% if rnd.mode == 'checklist' %}
+          {% set curk = {} %}{% set curs = {} %}{% for x in a.checks or [] %}{% set _ = curk.update({x.code: x.status}) %}{% set _ = curs.update({x.code: x.score}) %}{% endfor %}
+          {% for k in checklist %}
+          {% if k.scale == 4 %}
+          <label class="field"><span><b>{{ k.code }}</b> {{ k.text }}</span>
+            <select name="check_{{ k.code }}" required>
+              <option value="">เลือกระดับ</option>
+              {% for lv in (4, 3, 2, 1) %}<option value="{{ lv }}"{{ ' selected' if curs.get(k.code) == lv }}>{{ lv }} {{ SCORE_WORDS[lv] }}: {{ (k.levels or ['', '', '', ''])[lv - 1]|truncate(140) }}</option>{% endfor %}
+              {% if k.allow_na %}<option value="na"{{ ' selected' if curk.get(k.code) == 'na' }}>มองไม่เห็นในภาพนี้</option>{% endif %}
+            </select></label>
+          {% else %}
+          <label class="field"><span><b>{{ k.code }}</b> {{ k.text }}</span>
+            <select name="check_{{ k.code }}" required>
+              <option value="">เลือกผล</option>
+              <option value="ok"{{ ' selected' if curk.get(k.code) == 'ok' }}>ผ่าน</option>
+              <option value="minor"{{ ' selected' if curk.get(k.code) == 'minor' }}>บกพร่องเล็กน้อย: {{ k.minor_hint }}</option>
+              <option value="major"{{ ' selected' if curk.get(k.code) == 'major' }}>บกพร่องมาก: {{ k.major_hint }}</option>
+              {% if k.allow_na %}<option value="na"{{ ' selected' if curk.get(k.code) == 'na' }}>มองไม่เห็นในภาพนี้</option>{% endif %}
+            </select></label>
+          {% endif %}
+          {% endfor %}
+          {% else %}
+          {% set cur = {} %}{% for c in a.criteria or [] %}{% set _ = cur.update({c.code: c}) %}{% endfor %}
+          {% for c in rnd.rubric %}
+          <label class="field"><span>{{ c.name }} <em>เต็ม {{ c.max|num }}</em></span>
+            <select name="level_{{ c.code }}" required>
+              <option value="">เลือกระดับ</option>
+              {% for lv in range(4, -1, -1) %}<option value="{{ lv }}"{{ ' selected' if cur.get(c.code) and not cur[c.code].na and cur[c.code].level == lv }}>ระดับ {{ lv }}: {{ c.levels[lv] }}</option>{% endfor %}
+              {% if c.allow_na %}<option value="na"{{ ' selected' if cur.get(c.code) and cur[c.code].na }}>ภาพนี้ไม่มีหลักฐานพอให้ประเมิน</option>{% endif %}
+            </select></label>
+          {% endfor %}
+          {% endif %}
+          <label class="field"><span>เหตุผลที่ปรับ</span><textarea name="note" required minlength="5" maxlength="1000"></textarea></label>
+          <button class="btn primary">บันทึกคะแนนที่ปรับ</button>
+        </form>
+      </details>
+      {% endif %}
+      {% if a.ai_original and a.ai_original.criteria %}
+      <p class="muted" style="margin-top:8px">คะแนนเดิมจาก AI: {{ a.ai_original.score|num }} / {{ a.ai_original.max|num }} ({{ a.ai_original.percent|num }}%)</p>
+      {% endif %}
+    </section>
+    {% endif %}
+    {% if p.status == 'done' and (actions or can_act) %}
+    <section class="panel">
+      <h2>งานแก้ไขของภาพนี้</h2>
+      {% for x in actions %}
+      <div class="crit"><div class="crit-head"><h3>{{ x.title }}</h3>
+        <span class="chip {{ 'chip-done' if x.status == 'done' else 'chip-error' if x.due_date and x.due_date < today else 'chip-pending' }}">{{ 'ปิดแล้ว' if x.status == 'done' else 'เกินกำหนด' if x.due_date and x.due_date < today else 'เปิดอยู่' }}</span></div>
+        <p class="muted">ผู้รับผิดชอบ {{ x.pic or 'ยังไม่ระบุ' }}, กำหนดเสร็จ {{ x.due_date|d }}{% if x.status == 'done' %}, ปิดโดย {{ x.closed_by }}: {{ x.close_note }}{% endif %}</p></div>
+      {% else %}<p class="muted">ยังไม่มีงานแก้ไข{% if (p.analysis or {}).mode == 'checklist' and not p.verified_at %} ระบบจะสร้างให้จากข้อที่ไม่ผ่านเมื่อมีการยืนยันผล{% endif %}</p>
+      {% endfor %}
+      {% if actions %}<p class="no-print"><a href="/actions?dept={{ p.department_id }}">จัดการงานแก้ไขของแผนกนี้</a></p>{% endif %}
+      {% if can_act %}
+      <details class="edit add no-print"><summary>เพิ่มงานแก้ไข</summary>
+        <form method="post" action="/actions/save">
+          <input type="hidden" name="photo_id" value="{{ p.id }}">
+          <label class="field"><span>สิ่งที่ต้องแก้ไข</span><input type="text" name="title" required maxlength="400"></label>
+          <div class="grid-2">
+            <label class="field"><span>ผู้รับผิดชอบ</span><input type="text" name="pic" maxlength="120"></label>
+            <label class="field"><span>กำหนดเสร็จ</span><input type="date" name="due_date" required></label>
+          </div>
+          <button class="btn primary">เพิ่มงานแก้ไข</button>
+        </form></details>
+      {% endif %}
+    </section>
+    {% endif %}
+    {% if deletable %}
+    <form method="post" action="/photos/{{ p.id }}/delete" class="no-print" data-confirm="ลบภาพนี้และคะแนนของภาพออกจากรอบการตรวจ ลบแล้วกู้คืนไม่ได้"><button class="btn danger small">ลบภาพนี้</button></form>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block title %}แบบประเมินของโรงงาน{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>แบบประเมินของโรงงาน</h1><p>แบบตรวจ 5ส แยกตามประเภทพื้นที่ 5 หมวด หมวดละ 3 ข้อ ข้อละ 1 ถึง 4 คะแนน เต็ม 60, เกณฑ์ฉบับที่ {{ rule_rev }}</p></div></div>
+{% include "admin/_nav.html" %}
+<div class="stack">
+  <p class="note blue">จุดตรวจที่เลือกประเภทพื้นที่ตรงกับแบบประเมินจะใช้ 15 ข้อของแบบนั้น
+    ข้อที่ <b>AI จากภาพ</b> ให้ AI ให้คะแนน 1 ถึง 4 จากภาพถ่าย ข้อที่ <b>กรรมการในพื้นที่</b> (เช่น บันทึก Checklist การอบรม การตรวจติดตามของหัวหน้า) ภาพเดียวพิสูจน์ไม่ได้ กรรมการให้คะแนนที่หน้า <a href="/sheet">แบบตรวจในพื้นที่</a>
+    คะแนนแผนก = คะแนนที่ได้ ÷ คะแนนเต็ม × 100 และผล ≥{{ s.band_good|num }}% ผ่านและรักษาสภาพ, {{ s.band_mid|num }}% ขึ้นไป ต้องมีแผนยกระดับ, ต่ำกว่านั้น แก้ไขเร่งด่วน
+    การแก้ไขที่หน้านี้มีผลกับรอบที่สร้างใหม่ รอบที่ตรวจไปแล้วยังใช้เกณฑ์ชุดเดิม</p>
+
+  {% if stray %}
+  <div class="note red"><b>จุดตรวจ {{ stray|length }} จุดยังใช้ประเภทพื้นที่ที่ไม่มีแบบประเมิน</b> ภาพของจุดเหล่านี้จะส่งไม่ได้ในรอบที่ใช้แบบประเมิน แก้ประเภทพื้นที่ที่หน้า <a href="/admin/areas">จุดตรวจ</a>:
+    {% for a in stray[:30] %}{{ a.name }} ({{ a.area_type or 'ไม่ระบุ' }}){{ ', ' if not loop.last }}{% endfor %}{% if stray|length > 30 %} และอีก {{ stray|length - 30 }} จุด{% endif %}</div>
+  {% endif %}
+  {% if not forms %}
+  <div class="empty"><h2>ยังไม่ได้ติดตั้งแบบประเมินของโรงงาน</h2>
+    <p>ติดตั้ง 7 แบบจากไฟล์ของโรงงาน (คลังสินค้า PC&amp;L งานเชื่อมประกอบ งานปั๊มขึ้นรูป ซ่อมบำรุง สำนักงาน โรงอาหาร รอบโรงงาน) หรือใช้ชุดตั้งค่าที่หน้า เริ่มต้นใช้งาน ซึ่งตั้งเกณฑ์ช่วงคะแนนและกำหนดเสร็จของงานแก้ไขให้ด้วย</p>
+    <form method="post" action="/admin/forms/restore"><button class="btn primary">ติดตั้งแบบประเมิน 7 แบบ</button></form></div>
+  {% endif %}
+
+  {% for f in forms %}
+  <section class="panel" id="form-{{ f.key }}">
+    <div class="area-head" style="margin-top:0"><h2>{{ f.key }}: {{ f.area_type }}</h2>
+      <span class="muted">{{ f['items']|length }} ข้อ, AI จากภาพ {{ f.photo }} ข้อ, กรรมการ {{ f.audit }} ข้อ{% if f.active < f['items']|length %}, ปิดใช้ {{ f['items']|length - f.active }} ข้อ{% endif %}</span></div>
+    {% if f.area_type not in area_types %}<p class="note red">ประเภทพื้นที่นี้ไม่อยู่ในรายการประเภทพื้นที่ของระบบ เพิ่มที่หน้า ตั้งค่า เพื่อให้จุดตรวจเลือกได้</p>{% endif %}
+    {% set ns = namespace(cat='') %}
+    {% for k in f['items'] %}
+      {% if k.crit_code != ns.cat %}{% set ns.cat = k.crit_code %}<h3 style="margin:14px 0 6px">{{ crits.get(k.crit_code, k.crit_code) }}</h3>{% endif %}
+      <details class="edit" id="{{ k.code }}">
+        <summary><span style="text-align:left;flex:1"><b>{{ k.code }}</b> {{ k.text }}</span>
+          <span>{% if k.source == 'audit' %}<span class="chip chip-pending">กรรมการในพื้นที่</span>{% else %}<span class="chip chip-plain">AI จากภาพ</span>{% endif %}
+          {% if not k.active %}<span class="chip chip-error">ปิดใช้</span>{% endif %}</span></summary>
+        <form method="post" action="/admin/forms/item/{{ k.id }}">
+          <label class="field"><span>หัวข้อตรวจ</span><textarea name="text" required maxlength="500">{{ k.text }}</textarea></label>
+          <label class="field"><span>ภาษาอังกฤษ <em>ไม่บังคับ</em></span><input type="text" name="text_en" value="{{ k.text_en or '' }}" maxlength="500"></label>
+          {% for lv in (4, 3, 2, 1) %}
+          <label class="field"><span>ระดับ {{ lv }} {{ levels[lv] }}</span><textarea name="level_{{ lv }}" required maxlength="600" rows="2">{{ (k.levels or ['', '', '', ''])[lv - 1] }}</textarea></label>
+          {% endfor %}
+          <div class="grid-2">
+            <label class="field"><span>ผู้ให้คะแนน</span><select name="source">
+              <option value="photo"{{ ' selected' if k.source != 'audit' }}>AI จากภาพถ่าย</option>
+              <option value="audit"{{ ' selected' if k.source == 'audit' }}>กรรมการในพื้นที่ (แบบตรวจในพื้นที่)</option></select></label>
+            <label class="field"><span>สถานะ</span><select name="active"><option value="1"{{ ' selected' if k.active }}>เปิดใช้</option><option value="0"{{ ' selected' if not k.active }}>ปิดใช้</option></select></label>
+          </div>
+          <button class="btn primary">บันทึกข้อ {{ k.code }}</button>
+        </form>
+      </details>
+    {% endfor %}
+    <div class="actions" style="margin-top:12px">
+      {% if f.key in builtin %}<form method="post" action="/admin/forms/restore" class="inline" onsubmit="return confirm('คืนค่าข้อของ {{ f.key }} จากไฟล์ของโรงงาน? ข้อความที่แก้ไว้ของแบบนี้จะถูกแทนที่')"><input type="hidden" name="key" value="{{ f.key }}"><button class="btn small quiet">คืนค่าจากไฟล์ของโรงงาน</button></form>{% endif %}
+      <form method="post" action="/admin/forms/{{ f.key }}/delete" class="inline" onsubmit="return confirm('ลบแบบประเมิน {{ f.key }} ทั้ง {{ f['items']|length }} ข้อ?')"><button class="btn small danger">ลบแบบนี้</button></form>
+    </div>
+  </section>
+  {% endfor %}
+
+  <section class="panel">
+    <h2>นำเข้าแบบประเมินจากไฟล์ Word</h2>
+    <p class="muted">ใช้ไฟล์ .docx รูปแบบเดียวกับแบบตรวจของโรงงาน: ตารางที่แต่ละแถวมีเลขข้อ (1.1 ถึง 5.3) หัวข้อตรวจ และคำอธิบายระดับ 1 ไม่ดี, 2 พอใช้, 3 ดี, 4 ดีมาก
+      ระบบอ่านหัวข้อและคำอธิบายทุกระดับให้เอง ข้อ 4.2, 4.3 และหมวด 5 ตั้งต้นให้กรรมการประเมินในพื้นที่ (เปลี่ยนได้ทีละข้อหลังนำเข้า)
+      ถ้ารหัสซ้ำกับแบบที่มีอยู่ ระบบจะแทนที่ข้อของแบบนั้นทั้งหมด</p>
+    <form method="post" action="/admin/forms/import" enctype="multipart/form-data">
+      <div class="grid-2">
+        <label class="field"><span>รหัสแบบประเมิน <em>อังกฤษ 2-4 ตัว เช่น WH, PT</em></span><input type="text" name="key" required maxlength="4" pattern="[A-Za-z0-9]{1,4}"></label>
+        <label class="field"><span>ประเภทพื้นที่ <em>จุดตรวจที่เลือกประเภทนี้จะใช้แบบนี้</em></span><input type="text" name="area_type" required maxlength="60" list="type-list"></label>
+      </div>
+      <datalist id="type-list">{% for t in area_types %}<option value="{{ t }}">{% endfor %}</datalist>
+      <label class="field"><span>ไฟล์ Word (.docx)</span><input type="file" name="file" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" required></label>
+      <button class="btn primary">นำเข้าแบบประเมิน</button>
+    </form>
+    {% if forms %}<form method="post" action="/admin/forms/restore" style="margin-top:12px" onsubmit="return confirm('คืนค่าแบบประเมินทั้ง 7 แบบจากไฟล์ของโรงงาน? ข้อความที่แก้ไว้ของ 7 แบบนี้จะถูกแทนที่')"><button class="btn small quiet">คืนค่า 7 แบบจากไฟล์ของโรงงาน</button></form>{% endif %}
+  </section>
+</div>
+{% endblock %}
