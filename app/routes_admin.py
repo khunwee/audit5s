@@ -430,7 +430,11 @@ def forms_page(request: Request, user=Depends(need("criteria")), db=Depends(get_
     stray = (db.query(AuditArea).filter(AuditArea.active.is_(True)).order_by(AuditArea.department_id, AuditArea.name).all()
              if fs else [])
     stray = [a for a in stray if a.area_type not in covered]
-    return render(request, "admin/forms.html", user, db, forms=fs, builtin=builtin, s=s, stray=stray,
+    depts = {d.id: d.name for d in db.query(Department).all()}
+    stray_rows = [dict(a=a, dept=depts.get(a.department_id, "-"), guess=forms_mod.guess_type(a.name, a.area_type or "", fs))
+                  for a in stray]
+    return render(request, "admin/forms.html", user, db, forms=fs, builtin=builtin, s=s, stray=stray, stray_rows=stray_rows,
+                  form_types=[f["area_type"] for f in fs],
                   rule_rev=int(s.get("_rule_rev", 0) or 0), levels=rules.SCORE_WORDS,
                   area_types=area_types(s), crits=dict(forms_mod.CATEGORIES))
 
@@ -494,6 +498,33 @@ def forms_import(request: Request, form=Depends(form_data), user=Depends(need("c
     flash(request, f"นำเข้าแบบประเมิน {key} ({area_type}) {n} ข้อแล้ว: AI ประเมินจากภาพ {n - audit} ข้อ กรรมการประเมินในพื้นที่ {audit} ข้อ "
                    "ตรวจคำอธิบายแต่ละข้อด้านล่าง แล้วสร้างรอบใหม่เพื่อใช้แบบนี้")
     return back("/admin/forms#form-" + key)
+
+
+@router.post("/forms/retype")
+def forms_retype(request: Request, form=Depends(form_data), user=Depends(need("criteria")), db=Depends(get_db)):
+    """เปลี่ยนประเภทพื้นที่ของจุดตรวจหลายจุดในครั้งเดียว (หรือปิดใช้จุดที่ไม่ตรวจด้วยแบบประเมินแล้ว)"""
+    targets = {f["area_type"] for f in forms_mod.summary(db)}
+    changed, closed = [], []
+    for key, value in form.items():
+        if not key.startswith("area_") or not value:
+            continue
+        a = db.get(AuditArea, _int(key[5:]))
+        if a is None:
+            continue
+        if value == "__off__":
+            a.active = False
+            closed.append(a.name)
+        elif value in targets and value != a.area_type:
+            changed.append(f"{a.name}: {a.area_type or '-'} > {value}")
+            a.area_type = value
+    if not changed and not closed:
+        flash(request, "ยังไม่ได้เลือกประเภทพื้นที่ใหม่ให้จุดตรวจใด", "warn")
+        return back("/admin/forms#retype")
+    log(db, user, "retype_areas", "; ".join(changed + [f"ปิดใช้ {x}" for x in closed])[:2000])
+    db.commit()
+    flash(request, f"เปลี่ยนประเภทพื้นที่ {len(changed)} จุด" + (f" ปิดใช้ {len(closed)} จุด" if closed else "")
+          + " แล้ว มีผลกับภาพที่ส่งต่อจากนี้ ภาพและคะแนนเดิมไม่เปลี่ยน")
+    return back("/admin/forms#retype")
 
 
 @router.post("/forms/restore")

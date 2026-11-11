@@ -10,8 +10,25 @@
     การแก้ไขที่หน้านี้มีผลกับรอบที่สร้างใหม่ รอบที่ตรวจไปแล้วยังใช้เกณฑ์ชุดเดิม</p>
 
   {% if stray %}
-  <div class="note red"><b>จุดตรวจ {{ stray|length }} จุดยังใช้ประเภทพื้นที่ที่ไม่มีแบบประเมิน</b> ภาพของจุดเหล่านี้จะส่งไม่ได้ในรอบที่ใช้แบบประเมิน แก้ประเภทพื้นที่ที่หน้า <a href="/admin/areas">จุดตรวจ</a>:
-    {% for a in stray[:30] %}{{ a.name }} ({{ a.area_type or 'ไม่ระบุ' }}){{ ', ' if not loop.last }}{% endfor %}{% if stray|length > 30 %} และอีก {{ stray|length - 30 }} จุด{% endif %}</div>
+  <section class="panel" id="retype" style="border-left:4px solid var(--red, #C0392B)">
+    <h2>จุดตรวจ {{ stray|length }} จุดยังใช้ประเภทพื้นที่เดิม</h2>
+    <p class="muted">ข้อความนี้ไม่ใช่ข้อผิดพลาดของโปรแกรม เป็นงานตั้งค่าที่ต้องทำครั้งเดียวหลังเปลี่ยนมาใช้แบบประเมิน: จุดตรวจเหล่านี้ยังใช้ประเภทพื้นที่ที่ไม่มีแบบประเมิน ในรอบที่ใช้แบบประเมิน ภาพของจุดเหล่านี้จะส่งไม่ได้
+      เลือกแบบประเมินที่ตรงกับลักษณะพื้นที่จริงของแต่ละจุด แล้วกดบันทึกครั้งเดียว ช่องที่เลือกไว้ให้แล้วคือค่าที่ระบบเดาจากชื่อจุด ตรวจก่อนบันทึก
+      จุดที่ไม่ได้ตรวจด้วยแบบประเมินแล้ว (เช่น ห้องน้ำ ถ้าไม่ต้องการตรวจ) เลือก ปิดใช้จุดนี้ ภาพและคะแนนเดิมของรอบที่ผ่านมาไม่เปลี่ยน</p>
+    <form method="post" action="/admin/forms/retype">
+      <div class="table-wrap"><table>
+        <tr><th>แผนก</th><th>จุดตรวจ</th><th>ประเภทเดิม</th><th>ใช้แบบประเมิน</th></tr>
+        {% for r in stray_rows %}
+        <tr><td>{{ r.dept }}</td><td>{{ r.a.name }}</td><td>{{ r.a.area_type or 'ไม่ระบุ' }}</td>
+          <td><select name="area_{{ r.a.id }}" data-old="{{ r.a.area_type }}">
+            <option value="">ยังไม่เปลี่ยน</option>
+            {% for t in form_types %}<option value="{{ t }}"{{ ' selected' if t == r.guess }}>{{ t }}</option>{% endfor %}
+            <option value="__off__">ปิดใช้จุดนี้</option></select>{% if r.guess %} <span class="muted">(เดาจากชื่อ)</span>{% endif %}</td></tr>
+        {% endfor %}
+      </table></div>
+      <button class="btn primary" style="margin-top:10px">บันทึกประเภทพื้นที่ทั้งหมด</button>
+    </form>
+  </section>
   {% endif %}
   {% if not forms %}
   <div class="empty"><h2>ยังไม่ได้ติดตั้งแบบประเมินของโรงงาน</h2>

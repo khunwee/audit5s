@@ -173,3 +173,27 @@ def apply_preset(db, user) -> dict:
     current = [str(t) for t in (settings_store.load().get("area_types") or [])]
     log(db, user, "install_forms", f"ติดตั้งแบบประเมิน {len(FORMS)} แบบ {n} ข้อ")
     return dict(checks=n, area_types=types + [t for t in current if t not in types])
+
+
+# --------------------------------------------------------------------------- ย้ายจุดตรวจเดิมมาใช้แบบประเมิน
+_GUESS = [  # (คำในชื่อหรือประเภทเดิม, รหัสแบบประเมิน) เรียงจากเฉพาะไปกว้าง ใช้เป็นค่าเริ่มต้นให้ผู้ดูแลตรวจก่อนบันทึก
+    (r"canteen|โรงอาหาร|ห้องอาหาร", "CT"),
+    (r"surround|รอบโรงงาน|ถนน|สีเขียว|ขยะ|ของเสีย|waste|green|road", "SR"),
+    (r"office|สำนักงาน|ห้องประชุม|โต๊ะ|meeting|\\blg room", "OF"),
+    (r"maint|ซ่อมบำรุง|tooling|tool room", "MT"),
+    (r"press|stamp|die|ปั๊ม|แม่พิมพ์", "ST"),
+    (r"weld|เชื่อม|spot|jig", "WD"),
+    (r"warehouse|storage|stock|rack|packing|scanning|receiv|ship|คลัง|สโตร์|store|pc&l|ckd|supply", "WH"),
+]
+
+
+def guess_type(name: str, old_type: str, forms: list) -> str:
+    """เดาประเภทพื้นที่ใหม่จากชื่อจุดตรวจและประเภทเดิม คืน "" ถ้าไม่แน่ใจ (เช่น ห้องน้ำ สายการผลิตที่ไม่บอกงาน)"""
+    by_key = {f["key"]: f["area_type"] for f in forms}
+    text = f"{name} {old_type}".lower()
+    if re.search(r"toilet|ห้องน้ำ|\bline\b|สายการผลิต", text):   # ห้องน้ำ และสายการผลิตที่ชื่อไม่บอกลักษณะงาน ให้ผู้ดูแลเลือกเอง
+        return ""
+    for pat, key in _GUESS:
+        if key in by_key and re.search(pat, text):
+            return by_key[key]
+    return ""

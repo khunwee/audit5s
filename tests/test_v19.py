@@ -388,3 +388,24 @@ def test_12_upload_rejects_type_without_form():
     a.post("/admin/areas/save", data={"department_id": S["d"]["F2"], "name": "โต๊ะธุรการ", "area_type": types[0], "required": "",
                                       "standard": ""})
     assert "ยังใช้ประเภทพื้นที่ที่ไม่มีแบบประเมิน" in a.get("/admin/forms").text
+
+
+def test_13_bulk_retype_areas():
+    a = S["admin"]
+    with dbm.SessionLocal() as s:
+        area = s.query(dbm.AuditArea).filter_by(name="โต๊ะธุรการ").one()
+        aid = area.id
+        s.add(dbm.AuditArea(department_id=S["d"]["F2"], name="Toilet#office", area_type=area.area_type, active=True))
+        s.commit()
+        tid = s.query(dbm.AuditArea).filter_by(name="Toilet#office").one().id
+    page = a.get("/admin/forms").text
+    assert 'name="area_%d"' % aid in page and "ไม่ใช่ข้อผิดพลาด" in page
+    r = a.post("/admin/forms/retype", data={f"area_{aid}": "สำนักงาน", f"area_{tid}": "__off__"})
+    assert r.status_code == 303
+    with dbm.SessionLocal() as s:
+        assert s.get(dbm.AuditArea, aid).area_type == "สำนักงาน" and s.get(dbm.AuditArea, tid).active is False
+    page = a.get("/admin/forms").text
+    assert 'name="area_%d"' % aid not in page and 'name="area_%d"' % tid not in page
+    r = a.post("/api/photos", data=dict(round_id=S["rid"], department_id=S["d"]["F2"], area_id=aid, area_name="โต๊ะธุรการ",
+                                        area_type="สำนักงาน"), files={"file": ("p.jpg", jpeg(), "image/jpeg")})
+    assert r.status_code == 200, r.text
