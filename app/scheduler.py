@@ -98,6 +98,11 @@ def tick(when=None, db_factory=SessionLocal) -> dict:
     if rounds_auto._seen["day"] != day or rounds_auto._seen["version"] != rounds_auto.DATA_VERSION["n"]:
         with db_factory() as db:
             rounds_auto.ensure(db)
+    try:                                         # รุ่น 1.11: รายงานประจำเดือน (เช็กวันละครั้ง)
+        from . import report
+        report.auto_monthly(when, db_factory)
+    except Exception:                            # noqa: BLE001
+        log.exception("monthly report check failed")
     grace = int(settings_store.load().get("cam_grace_min", 20) or 20)
     todo = []
     for cid, sched in _direct_cache(db_factory):

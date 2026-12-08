@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}รายงานประจำเดือน{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>รายงานประจำเดือน</h1><p>อันดับ แผนกที่ดีขึ้นที่สุด แนวโน้ม Pareto งานแก้ไขที่เลยกำหนด และ Red Tag สำหรับนำเข้าประชุม {% if settings.report_auto %}ระบบสร้างรายงานของเดือนก่อนให้เองตั้งแต่วันที่ 1 ของเดือน{% endif %}</p></div></div>
+<section class="panel" style="margin-bottom:14px">
+  <form method="post" action="/reports/generate" class="filters" style="align-items:flex-end">
+    <label class="field"><span>เดือน</span><select name="month">{% for m in months %}<option value="{{ m }}"{{ ' selected' if m == prev }}>{{ label(m) }}</option>{% endfor %}</select></label>
+    <button class="btn primary">สร้างไฟล์ PowerPoint</button>
+  </form>
+  <p class="muted" style="margin-top:8px">ต้องการ PDF: เปิด <a href="/reports/print?month={{ prev }}" target="_blank">หน้ารายงานสำหรับพิมพ์</a> แล้วกด Ctrl+P เลือก บันทึกเป็น PDF{% for m in months[:3] %} · <a href="/reports/print?month={{ m }}" target="_blank">{{ label(m) }}</a>{% endfor %}</p>
+</section>
+<section class="panel">
+  <h2 style="margin-top:0">รายงานที่สร้างแล้ว</h2>
+  {% if not reps %}<p class="muted">ยังไม่มีรายงาน</p>{% else %}
+  <div class="table-wrap"><table>
+    <tr><th>เดือน</th><th>รอบที่ใช้</th><th class="r">เฉลี่ยโรงงาน</th><th>ดีขึ้นที่สุด</th><th class="r">งานเลยกำหนด</th><th>สร้างเมื่อ</th><th></th></tr>
+    {% for r in reps %}{% set sm = r.summary or {} %}<tr><td><b>{{ label(r.month) }}</b></td><td>{{ sm.round or '-' }}</td><td class="r">{{ sm.factory_avg|num if sm.factory_avg is not none else '-' }}{{ '%' if sm.factory_avg is not none }}</td>
+      <td>{{ sm.best or '-' }}</td><td class="r">{{ sm.overdue if sm.overdue is not none else '-' }}</td><td class="muted">{{ r.created_at|dt }} {{ r.created_by }}</td>
+      <td><a class="btn small" href="/reports/{{ r.id }}.pptx">PowerPoint</a> <a class="btn small quiet" href="/reports/print?month={{ r.month }}" target="_blank">PDF</a></td></tr>{% endfor %}
+  </table></div>{% endif %}
+</section>
+{% endblock %}

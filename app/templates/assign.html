@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}ตารางตรวจไขว้{% endblock %}
+{% block content %}
+{% macro state_chip(s) -%}
+{% if s == 'done' %}<span class="chip chip-done">ตรวจครบ</span>{% elif s == 'started' %}<span class="chip chip-pending">ค้างบางข้อ</span>{% elif s == 'todo' %}<span class="chip chip-error">ยังไม่เริ่ม</span>{% else %}<span class="chip chip-plain">ไม่มีข้อให้ตรวจ</span>{% endif %}
+{%- endmacro %}
+<div class="page-head"><div><h1>ตารางกรรมการตรวจไขว้</h1><p>ใครตรวจแผนกไหนในรอบนี้ และตรวจครบหรือยัง (นับข้อที่กรรมการต้องให้คะแนนในพื้นที่)</p></div>
+  {% if can(user, 'rounds') %}<div class="actions no-print"><a class="btn small" href="/admin/assign{{ '?round=' ~ rnd.id if rnd }}">จัดตาราง</a></div>{% endif %}</div>
+<form method="get" class="filters no-print" data-autosubmit>
+  <label class="field"><span>รอบการตรวจ</span><select name="round">{% for r in rounds %}<option value="{{ r.id }}"{{ ' selected' if rnd and r.id == rnd.id }}>{{ r.name }}{{ ' (ปิดแล้ว)' if r.status == 'closed' }}</option>{% endfor %}</select></label>
+</form>
+{% if not rows %}
+<div class="empty"><h2>รอบนี้ยังไม่ได้จัดตารางตรวจไขว้</h2><p>{% if can(user, 'rounds') %}กด จัดตาราง เพื่อให้ระบบจัดกรรมการแบบหมุนเวียนให้ หรือเลือกเอง{% else %}กรรมการทุกคนให้คะแนนได้ทุกแผนกจนกว่าผู้จัดการรอบจะจัดตาราง{% endif %}</p></div>
+{% else %}
+{% if mine %}
+<section class="panel" style="margin-bottom:14px">
+  <h2 style="margin-top:0">งานตรวจของฉัน</h2>
+  <div class="table-wrap"><table>
+    <tr><th>แผนก</th><th>แบบประเมิน</th><th class="r">ข้อที่ตรวจแล้ว</th><th>สถานะ</th><th></th></tr>
+    {% for r in mine %}<tr><td>{{ r.dept.name if r.dept else '-' }}</td><td>{{ r.c.types|join(', ') or '-' }}</td><td class="r">{{ r.c.done }} / {{ r.c.need }}</td>
+      <td>{{ state_chip(r.c.state) }}</td><td><a class="btn small" href="/sheet?round={{ rnd.id }}&dept={{ r.a.department_id }}">เปิดแบบตรวจ</a></td></tr>{% endfor %}
+  </table></div>
+</section>
+{% endif %}
+<section class="panel" style="margin-bottom:14px">
+  <h2 style="margin-top:0">ความคืบหน้ารายกรรมการ</h2>
+  <div class="table-wrap"><table>
+    <tr><th>กรรมการ</th><th class="r">แผนกที่ได้รับ</th><th class="r">ตรวจครบแล้ว</th><th class="r">ข้อที่ตรวจแล้ว</th><th>ความคืบหน้า</th></tr>
+    {% for p in people %}{% set pct = (p.n_done / p.n_items * 100) if p.n_items else 0 %}
+    <tr><td>{{ (p.user.full_name or p.user.username) if p.user else '-' }}</td><td class="r">{{ p.total }}</td><td class="r">{{ p.done }}</td><td class="r">{{ p.n_done }} / {{ p.n_items }}</td>
+      <td style="min-width:140px"><div class="bar"><span style="width:{{ pct|round(0) }}%"></span></div></td></tr>{% endfor %}
+  </table></div>
+</section>
+<section class="panel">
+  <h2 style="margin-top:0">รายแผนก</h2>
+  <div class="table-wrap"><table>
+    <tr><th>แผนก</th><th>กรรมการ</th><th class="r">ข้อที่ตรวจแล้ว</th><th>สถานะ</th><th>บันทึกล่าสุด</th></tr>
+    {% for r in rows %}<tr><td>{{ r.dept.name if r.dept else '-' }}</td><td>{{ (r.user.full_name or r.user.username) if r.user else '-' }}</td>
+      <td class="r">{{ r.c.done }} / {{ r.c.need }}</td><td>{{ state_chip(r.c.state) }}</td>
+      <td class="muted">{% if r.c.last %}{{ r.c.last.updated_by }} {{ r.c.last.updated_at|dt }}{% else %}-{% endif %}</td></tr>{% endfor %}
+  </table></div>
+</section>
+{% endif %}
+{% endblock %}

@@ -1,7 +1,8 @@
 {% extends "base.html" %}
 {% block title %}แบบประเมินของโรงงาน{% endblock %}
 {% block content %}
-<div class="page-head"><div><h1>แบบประเมินของโรงงาน</h1><p>แบบตรวจ 5ส ตามไฟล์ Excel ของแต่ละแผนก: 5 หมวด หมวดละ 3 ข้อ ข้อละ 1 ถึง 4 คะแนน เต็ม 60, เกณฑ์ฉบับที่ {{ rule_rev }}</p></div></div>
+<div class="page-head"><div><h1>แบบประเมินของโรงงาน</h1><p>แบบตรวจ 5ส ตามไฟล์ Excel ของแต่ละแผนก: 5 หมวด หมวดละ 3 ข้อ ข้อละ 1 ถึง 4 คะแนน เต็ม 60, เกณฑ์ฉบับที่ {{ rule_rev }}</p></div>
+  <div class="actions"><a class="btn" href="/qr/forms" target="_blank" rel="noopener">พิมพ์ป้าย QR แบบตรวจประจำพื้นที่</a></div></div>
 {% include "admin/_nav.html" %}
 <div class="stack">
   <p class="note blue">จุดตรวจที่เลือกประเภทพื้นที่ตรงกับแบบประเมินจะใช้ 15 ข้อของแบบนั้น

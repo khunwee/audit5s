@@ -148,6 +148,8 @@ class Action(Base):
     verified_by = Column(String(120), default="")  # ผู้ตรวจยืนยันผลการแก้ไข (Verify)
     verified_at = Column(DateTime, nullable=True)
     verify_note = Column(Text, default="")
+    item_photo_id = Column(Integer, nullable=True)       # ภาพหลักฐานรายข้อจากแบบตรวจ (ภาพก่อนแก้)
+    after_item_photo_id = Column(Integer, nullable=True)  # ภาพหลังแก้ไขที่แนบตอนปิดงาน
     department = relationship("Department", lazy="joined")
 
 
@@ -225,6 +227,8 @@ class Photo(Base):
     ai_slot = Column(String(4), default="")             # ช่องของ AI ที่ให้ผลนี้: ai1 = หลัก, ai2 / ai3 = สำรอง
     queued_at = Column(DateTime, nullable=True)         # เวลาที่ภาพเข้าคิววิเคราะห์ครั้งล่าสุด (ส่งใหม่ หรือสั่งวิเคราะห์ใหม่)
     started_at = Column(DateTime, nullable=True)        # เวลาที่คิวหยิบภาพนี้ไปวิเคราะห์ ใช้ตรวจภาพที่ค้างกลางทาง
+    image_store = Column(String(10), default="db")      # ที่เก็บภาพเต็ม: db = ตาราง photo_images | supabase = Supabase Storage
+    keep = Column(Boolean, default=False)               # ภาพตัวอย่างที่กรรมการปรับผลของ AI: ไม่ลบภาพเต็มตามนโยบาย
     department = relationship("Department", lazy="joined")
 
     __table_args__ = (Index("ix_photos_round_sha", "round_id", "sha256"),)
@@ -367,6 +371,121 @@ class AiUsage(Base):
     count = Column(Integer, default=0, nullable=False)       # AI หลัก
     count2 = Column(Integer, default=0)                      # AI สำรอง 1 (นับแยก เพราะโควตาเป็นของคนละเจ้า)
     count3 = Column(Integer, default=0)                      # AI สำรอง 2
+
+
+# --------------------------------------------------------------------------- รุ่น 1.11
+class Blob(Base):
+    """ไฟล์ทั่วไปที่เก็บในฐานข้อมูล (เมื่อไม่ได้ใช้ Supabase Storage หรือส่งไปไม่สำเร็จ) key เช่น item/12.jpg"""
+    __tablename__ = "blobs"
+    key = Column(String(120), primary_key=True)
+    data = Column(LargeBinary, nullable=False)
+    created_at = Column(DateTime, default=now)
+
+
+class ItemPhoto(Base):
+    """ภาพหลักฐานรายข้อของแบบตรวจในพื้นที่ (ข้อที่ได้ 1 หรือ 2) และภาพหลังแก้ไขของงานแก้ไข"""
+    __tablename__ = "item_photos"
+    id = Column(Integer, primary_key=True)
+    round_id = Column(Integer, nullable=True, index=True)
+    department_id = Column(Integer, nullable=True, index=True)
+    area_type = Column(String(60), default="")
+    code = Column(String(20), default="")
+    kind = Column(String(10), default="before")     # before = หลักฐานตอนตรวจ | after = หลังแก้ไข | redtag
+    sha256 = Column(String(64), default="")
+    store = Column(String(10), default="db")
+    image_bytes = Column(Integer, default=0)
+    thumb = Column(LargeBinary, nullable=True)       # ภาพย่อเก็บในฐานข้อมูลเสมอ (เล็ก โหลดรายการได้เร็ว)
+    created_by = Column(String(120), default="")
+    created_at = Column(DateTime, default=now)
+
+
+class AuditAssignment(Base):
+    """ตารางกรรมการตรวจไขว้: ใครตรวจแผนกไหนในรอบใด"""
+    __tablename__ = "audit_assignments"
+    id = Column(Integer, primary_key=True)
+    round_id = Column(Integer, nullable=False, index=True)
+    department_id = Column(Integer, nullable=False, index=True)
+    user_id = Column(Integer, nullable=False, index=True)
+    created_by = Column(String(120), default="")
+    created_at = Column(DateTime, default=now)
+
+
+class RedTag(Base):
+    """ทะเบียน Red Tag (สะสาง): ของที่ไม่จำเป็น ติดตามจนตัดสินว่าจะทิ้ง ย้าย ขาย หรือเก็บ"""
+    __tablename__ = "red_tags"
+    id = Column(Integer, primary_key=True)
+    tag_no = Column(String(20), default="", index=True)
+    department_id = Column(Integer, ForeignKey("departments.id"), nullable=False, index=True)
+    round_id = Column(Integer, nullable=True, index=True)
+    area_name = Column(String(160), default="")
+    item_name = Column(String(200), nullable=False)
+    qty = Column(Float, default=1)
+    unit = Column(String(30), default="ชิ้น")
+    category = Column(String(40), default="")
+    reason = Column(String(40), default="")
+    value = Column(Float, nullable=True)             # มูลค่าโดยประมาณ (บาท) ไม่บังคับ
+    note = Column(Text, default="")
+    check_code = Column(String(20), default="")      # ข้อ S1 ของแบบประเมินที่เกี่ยวข้อง
+    photo_id = Column(Integer, nullable=True)        # ItemPhoto ของของชิ้นนี้
+    due_date = Column(Date, nullable=True)           # วันที่ต้องตัดสินใจ (ระยะพักในพื้นที่ Red Tag)
+    status = Column(String(10), default="open")      # open = รอตัดสิน | decided = ตัดสินแล้ว รอดำเนินการ | closed = เสร็จ
+    decision = Column(String(12), default="")        # dispose | move | sell | keep | return
+    decision_note = Column(Text, default="")
+    decided_by = Column(String(120), default="")
+    decided_at = Column(DateTime, nullable=True)
+    closed_by = Column(String(120), default="")
+    closed_at = Column(DateTime, nullable=True)
+    close_note = Column(Text, default="")
+    created_by = Column(String(120), default="")
+    created_at = Column(DateTime, default=now)
+    department = relationship("Department", lazy="joined")
+
+
+class SelfAudit(Base):
+    """การประเมินตัวเองของแผนกก่อนกรรมการเข้าตรวจ: หนึ่งแถวต่อ รอบ x แผนก x แบบประเมิน"""
+    __tablename__ = "self_audits"
+    id = Column(Integer, primary_key=True)
+    round_id = Column(Integer, nullable=False, index=True)
+    department_id = Column(Integer, nullable=False, index=True)
+    area_type = Column(String(60), nullable=False, default="")
+    scores = Column(JSON, nullable=True)
+    notes = Column(JSON, nullable=True)
+    updated_by = Column(String(120), default="")
+    updated_at = Column(DateTime, default=now)
+    submitted_by = Column(String(120), default="")
+    submitted_at = Column(DateTime, nullable=True)
+
+    __table_args__ = (Index("ux_self_audit", "round_id", "department_id", "area_type", unique=True),)
+
+
+class AiExample(Base):
+    """ตัวอย่างที่กรรมการให้คะแนนต่างจาก AI ใช้ปรับคำแนะนำที่ส่งให้ AI ในภาพต่อไป"""
+    __tablename__ = "ai_examples"
+    id = Column(Integer, primary_key=True)
+    code = Column(String(20), nullable=False, index=True)
+    area_type = Column(String(60), default="")
+    round_id = Column(Integer, nullable=True, index=True)
+    department_id = Column(Integer, nullable=True)
+    photo_id = Column(Integer, nullable=True, index=True)
+    ai_value = Column(Float, nullable=True)
+    human_value = Column(Float, nullable=True)
+    note = Column(Text, default="")
+    source = Column(String(12), default="photo")     # photo = ปรับผลรายภาพ | sheet = ให้คะแนนทับในแบบตรวจ
+    active = Column(Boolean, default=True)
+    created_by = Column(String(120), default="")
+    created_at = Column(DateTime, default=now)
+
+
+class MonthlyReport(Base):
+    """รายงานประจำเดือนที่สร้างอัตโนมัติ (ไฟล์ PowerPoint)"""
+    __tablename__ = "monthly_reports"
+    id = Column(Integer, primary_key=True)
+    month = Column(String(7), nullable=False, index=True)    # ปปปป-ดด
+    round_id = Column(Integer, nullable=True)
+    data = Column(LargeBinary, nullable=True)
+    summary = Column(JSON, nullable=True)
+    created_by = Column(String(120), default="")
+    created_at = Column(DateTime, default=now)
 
 
 def log(db, user, action: str, detail: str = ""):

@@ -292,6 +292,13 @@
             + (it.stale ? ' (ภาพนี้ถ่ายไว้นานแล้ว กรรมการจะเห็นหมายเหตุนี้)' : ''));
         });
       }).catch(function () {
+        // ไม่มีสัญญาณ (รุ่น 1.11): เก็บภาพไว้ในเครื่อง แล้วส่งเองเมื่อสัญญาณกลับมา
+        if (window.FivesOutbox) {
+          return window.FivesOutbox.save('/api/photos', 'ภาพ ' + name, fd).then(function () {
+            markSent(it, name);
+            setState(it, 'wait', 'ไม่มีสัญญาณ: เก็บภาพไว้ในเครื่องแล้ว จะส่งเองเมื่อสัญญาณกลับมา');
+          }, function () { setState(it, 'fail', 'ส่งไม่สำเร็จ ตรวจสัญญาณอินเทอร์เน็ตแล้วกดส่งอีกครั้ง'); });
+        }
         setState(it, 'fail', 'ส่งไม่สำเร็จ ตรวจสัญญาณอินเทอร์เน็ตแล้วกดส่งอีกครั้ง');
       });
     };
@@ -591,3 +598,178 @@ window.addEventListener('pageshow', function (e) {
     Array.prototype.forEach.call(document.querySelectorAll('form button[disabled]'), function (b) { b.disabled = false; });
   }
 });
+
+
+/* ---------------------------------------------------------------------------
+ * ใช้งานได้แม้สัญญาณไม่ดี (รุ่น 1.11)
+ * - ฟอร์มที่มี data-offline (แบบตรวจ ประเมินตัวเอง Red Tag) ส่งผ่าน fetch ถ้าส่งไม่ได้ เก็บไว้ใน IndexedDB ของเครื่อง
+ * - หน้าถ่ายภาพเก็บภาพที่ส่งไม่ได้ไว้ในคิวเดียวกัน
+ * - ส่งเองเมื่อสัญญาณกลับมา (online) เมื่อเปิดหน้าใหม่ และทุก 30 วินาทีขณะยังมีของค้าง
+ * - service worker (/sw.js) เก็บหน้าที่เคยเปิดไว้ จึงเปิดแบบตรวจที่เคยเปิดได้แม้ไม่มีสัญญาณ
+ * ------------------------------------------------------------------------- */
+(function () {
+  'use strict';
+  if (!window.indexedDB || !window.fetch || !window.Promise) return;
+  var DB = 'fives-outbox', STORE = 'items', box = document.getElementById('outbox');
+  var busy = false, stopped = '';
+
+  function open() {
+    return new Promise(function (res, rej) {
+      var r = indexedDB.open(DB, 1);
+      r.onupgradeneeded = function () { r.result.createObjectStore(STORE, { keyPath: 'id', autoIncrement: true }); };
+      r.onsuccess = function () { res(r.result); };
+      r.onerror = function () { rej(r.error); };
+    });
+  }
+  function tx(mode, fn) {
+    return open().then(function (db) {
+      return new Promise(function (res, rej) {
+        var t = db.transaction(STORE, mode), st = t.objectStore(STORE), out = fn(st);
+        t.oncomplete = function () { res(out && out.result !== undefined ? out.result : out); };
+        t.onerror = function () { rej(t.error); };
+      });
+    });
+  }
+  function all() { return tx('readonly', function (st) { return st.getAll(); }); }
+  function del(id) { return tx('readwrite', function (st) { st.delete(id); }); }
+  function put(item) { return tx('readwrite', function (st) { st.put(item); }); }
+
+  function entriesOf(fd) {
+    var out = [];
+    fd.forEach(function (v, k) {
+      if (typeof v === 'string') out.push([k, v]);
+      else if (v && v.size) out.push([k, { blob: v, name: v.name || 'photo.jpg' }]);
+    });
+    return out;
+  }
+  function formOf(entries) {
+    var fd = new FormData();
+    entries.forEach(function (e) {
+      if (typeof e[1] === 'string') fd.append(e[0], e[1]); else fd.append(e[0], e[1].blob, e[1].name);
+    });
+    return fd;
+  }
+  function save(action, label, fd) {
+    return put({ action: action, label: label, entries: entriesOf(fd), at: new Date().toISOString(), error: '' })
+      .then(function () { show(); });
+  }
+  function errorOf(html) {
+    var m = /class="flash err"[^>]*>([^<]+)/.exec(html || '');
+    return m ? m[1] : '';
+  }
+
+  function send(item) {
+    var ctl = window.AbortController ? new AbortController() : null;
+    var timer = ctl ? setTimeout(function () { ctl.abort(); }, 45000) : null;
+    return fetch(item.action, { method: 'POST', body: formOf(item.entries), credentials: 'same-origin', signal: ctl && ctl.signal })
+      .then(function (res) {
+        if (timer) clearTimeout(timer);
+        if (res.status === 401 || /\/login/.test(res.url)) { stopped = 'เข้าสู่ระบบใหม่เพื่อส่งข้อมูลที่ค้างอยู่'; return 'stop'; }
+        return res.text().then(function (text) {
+          if (res.status >= 500) return 'retry';
+          var err = res.ok ? errorOf(text) : (('' + res.status) + ' ' + (text.replace(/<[^>]+>/g, ' ').slice(0, 160)));
+          if (err) { item.error = err; return put(item).then(function () { return 'error'; }); }
+          return del(item.id).then(function () { return 'ok'; });
+        });
+      }, function () { if (timer) clearTimeout(timer); return 'retry'; });
+  }
+
+  function flush() {
+    if (busy || !navigator.onLine) return Promise.resolve();
+    busy = true; stopped = '';
+    return all().then(function (items) {
+      var chain = Promise.resolve(), sent = 0;
+      items.forEach(function (it) {
+        chain = chain.then(function (r) {
+          if (r === 'stop' || r === 'retry' || it.error) return r;
+          return send(it).then(function (x) { if (x === 'ok') sent++; return x; });
+        });
+      });
+      return chain.then(function () { if (sent) flashMsg('ส่งข้อมูลที่ค้างในเครื่องแล้ว ' + sent + ' รายการ'); });
+    }).then(function () { busy = false; show(); }, function () { busy = false; show(); });
+  }
+
+  function flashMsg(text) {
+    var main = document.querySelector('main.page');
+    if (!main) return;
+    var d = document.createElement('div');
+    d.className = 'flash ok'; d.setAttribute('role', 'status'); d.textContent = text;
+    main.insertBefore(d, main.firstChild);
+  }
+
+  function show() {
+    if (!box) return Promise.resolve();
+    return all().then(function (items) {
+      if (!items.length) { box.hidden = true; box.innerHTML = ''; return; }
+      box.hidden = false;
+      var html = '<b>รอส่ง ' + items.length + ' รายการ</b> ' + (navigator.onLine ? '' : '(ไม่มีสัญญาณ จะส่งเองเมื่อสัญญาณกลับมา) ')
+        + (stopped ? '<span>' + stopped + '</span> ' : '')
+        + '<button type="button" data-ob="send">ส่งตอนนี้</button> <button type="button" data-ob="list">รายการ</button>'
+        + '<ul hidden>' + items.map(function (it) {
+          return '<li>' + it.label.replace(/</g, '&lt;') + ' <small>' + it.at.slice(0, 16).replace('T', ' ') + '</small>'
+            + (it.error ? '<br><em>ส่งไม่ผ่าน: ' + it.error.replace(/</g, '&lt;') + '</em> <button type="button" data-ob="retry" data-id="' + it.id + '">ลองใหม่</button>' : '')
+            + ' <button type="button" data-ob="drop" data-id="' + it.id + '">ทิ้ง</button></li>';
+        }).join('') + '</ul>';
+      box.innerHTML = html;
+    });
+  }
+
+  if (box) {
+    box.addEventListener('click', function (e) {
+      var b = e.target.closest('button[data-ob]');
+      if (!b) return;
+      var what = b.getAttribute('data-ob'), id = +b.getAttribute('data-id');
+      if (what === 'send') flush();
+      else if (what === 'list') { var ul = box.querySelector('ul'); ul.hidden = !ul.hidden; }
+      else if (what === 'drop' && window.confirm('ทิ้งข้อมูลนี้โดยไม่ส่ง')) del(id).then(show);
+      else if (what === 'retry') all().then(function (items) {
+        var it = items.filter(function (x) { return x.id === id; })[0];
+        if (it) { it.error = ''; put(it).then(flush); }
+      });
+    });
+  }
+
+  // ฟอร์มที่ใช้ได้แม้สัญญาณไม่ดี
+  document.addEventListener('submit', function (e) {
+    var form = e.target;
+    if (!form.hasAttribute || !form.hasAttribute('data-offline') || e.defaultPrevented) return;
+    var msg = form.getAttribute('data-confirm');
+    if (msg && !window.confirm(msg)) { e.preventDefault(); return; }
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    var fd = new FormData(form);
+    if (e.submitter && e.submitter.name) fd.append(e.submitter.name, e.submitter.value);
+    var label = form.getAttribute('data-offline') || 'ข้อมูล';
+    var btns = Array.prototype.slice.call(form.querySelectorAll('button'));
+    btns.forEach(function (b) { b.disabled = true; });
+    var keep = function () {
+      return save(form.action, label, fd).then(function () {
+        btns.forEach(function (b) { b.disabled = false; });
+        window.alert('ไม่มีสัญญาณ: บันทึก "' + label + '" ไว้ในเครื่องแล้ว ระบบจะส่งเองเมื่อสัญญาณกลับมา (ดูได้ที่แถบ รอส่ง ด้านล่าง)');
+      });
+    };
+    if (!navigator.onLine) { keep(); return; }
+    // มีสัญญาณจริงหรือไม่: ถามเซิร์ฟเวอร์สั้น ๆ ก่อน ถ้าตอบ ส่งฟอร์มตามปกติ (ข้อความผลการบันทึกแสดงครบเหมือนเดิม)
+    var ctl = window.AbortController ? new AbortController() : null;
+    var timer = ctl ? setTimeout(function () { ctl.abort(); }, 6000) : null;
+    fetch('/healthz', { cache: 'no-store', credentials: 'same-origin', signal: ctl && ctl.signal }).then(function (res) {
+      if (timer) clearTimeout(timer);
+      if (!res.ok) throw new Error('down');
+      if (e.submitter && e.submitter.name) {
+        var h = document.createElement('input');
+        h.type = 'hidden'; h.name = e.submitter.name; h.value = e.submitter.value;
+        form.appendChild(h);
+      }
+      HTMLFormElement.prototype.submit.call(form);
+    }).catch(function () { if (timer) clearTimeout(timer); keep(); });
+  }, true);
+
+  window.FivesOutbox = { save: save, flush: flush, show: show };
+  window.addEventListener('online', function () { show(); flush(); });
+  window.addEventListener('offline', show);
+  setTimeout(function () { show(); flush(); }, 1200);
+  setInterval(function () { all().then(function (items) { if (items.length) flush(); }); }, 30000);
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+    navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(function () {});
+  }
+})();

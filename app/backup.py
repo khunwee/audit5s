@@ -294,12 +294,12 @@ def build_dataset_zip(db, rnd: Round, path: str) -> int:
             a = p.analysis or {}
             if a.get("mode") != "checklist":
                 continue
-            blob = db.get(PhotoImage, p.id)
-            if blob is None:
+            from . import blobstore
+            data = blobstore.photo_image(db, p)
+            if data is None:
                 continue
             name = f"images/{p.id}.jpg"
-            z.writestr(name, blob.data)
-            db.expunge(blob)
+            z.writestr(name, data)
             for x in a.get("checks", []):
                 classes[x["code"]] = x["text"]
             lines.append(json.dumps(dict(
@@ -343,11 +343,11 @@ def build_round_zip(db, rnd: Round, path: str, user=None) -> dict:
     files, n_full = {}, 0
     with zipfile.ZipFile(path, "w", zipfile.ZIP_STORED) as z:
         for p in photos:
-            blob = db.get(PhotoImage, p.id) if p.has_image else None
-            if blob is not None:
+            from . import blobstore
+            data = blobstore.photo_image(db, p) if p.has_image else None
+            if data is not None:
                 name = f"images/{_safe(p.department.code)}/{p.id}.jpg"
-                z.writestr(name, blob.data)
-                db.expunge(blob)
+                z.writestr(name, data)
                 n_full += 1
             else:
                 thumb = db.get(PhotoThumb, p.id)
@@ -437,7 +437,8 @@ def restore_round_zip(db, fileobj, user=None) -> Round:
             if info.filename.startswith("images/"):
                 try:
                     out = imaging.process(data, 2400, 90)
-                    db.add(PhotoImage(photo_id=p.id, data=data))
+                    from . import blobstore
+                    blobstore.put_photo(db, p, data)
                     db.add(PhotoThumb(photo_id=p.id, data=out["thumb"]))
                     p.has_image, p.purged_at = True, None
                     p.image_bytes, p.thumb_bytes = len(data), len(out["thumb"])

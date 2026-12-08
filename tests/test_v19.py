@@ -225,6 +225,7 @@ def test_05_ranking_waits_for_sheet():
 
 def test_06_committee_sheet():
     a, f1 = S["admin"], S["d"]["F1"]
+    save(sheet_photo_required=False)      # รุ่น 1.11 บังคับภาพหลักฐาน: ชุดนี้ทดสอบกติกาของรุ่น 1.9 (ทดสอบภาพที่ test_v111)
     page = a.get(f"/sheet?round={S['rid']}&dept={f1}").text
     assert "WH4.2" in page and 'name="score_WH5.1"' in page and "AI จากภาพ 1 ภาพ" in page
     base = dict(round_id=S["rid"], dept_id=f1, area_type=WH)

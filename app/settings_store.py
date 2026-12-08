@@ -84,6 +84,19 @@ DEFAULTS = {
     "keep_awake": "queue",            # กัน host ฟรีหลับ: queue = ขณะคิวยังมีภาพ | hours = เพิ่มช่วงเวลาที่ตั้ง | off
     "keep_awake_hours": "",           # ช่วงเวลา (เวลาไทย) ที่ให้ระบบตื่นตลอด เช่น 07:00-18:00
     "queue_alert_min": 30,            # แจ้งผู้ดูแลเมื่อมีภาพรอ AI นานเกินกี่นาที (0 = ไม่แจ้ง)
+    # ---- รุ่น 1.11
+    "img_store": "db",                # ที่เก็บภาพเต็ม: db = ฐานข้อมูล | supabase = Supabase Storage (ฟรี 1 GB)
+    "supa_url": "",                   # https://xxxx.supabase.co (ตั้งผ่านตัวแปร SUPABASE_URL ได้)
+    "supa_key": "",                   # secret key หรือ service_role key (ตั้งผ่าน SUPABASE_KEY ได้) ไม่ถูกส่งออกในไฟล์สำรอง
+    "supa_bucket": "fives-photos",
+    "supa_limit_mb": 1000,            # ความจุ Supabase Storage ที่ใช้ได้ (ฟรี = 1 GB)
+    "sheet_photo_required": True,     # แบบตรวจ: ข้อที่กรรมการให้ 1 หรือ 2 ต้องมีภาพหลักฐาน
+    "assign_per_dept": 2,             # จำนวนกรรมการต่อแผนกเมื่อจัดตารางตรวจไขว้อัตโนมัติ
+    "redtag_days": 14,                # ระยะพักของ Red Tag ก่อนต้องตัดสินใจ (วัน)
+    "self_gap": 2,                    # ผลประเมินตัวเองต่างจากกรรมการตั้งแต่กี่ระดับถือว่าต่างกันมาก
+    "ai_learn": True,                 # ส่งข้อสังเกตจากตัวอย่างที่กรรมการปรับผลให้ AI ใช้ประกอบการประเมิน
+    "ai_learn_min": 2,                # ข้อหนึ่งต้องมีตัวอย่างอย่างน้อยกี่ครั้งจึงเริ่มใช้
+    "report_auto": True,              # สร้างรายงานประจำเดือนอัตโนมัติวันที่ 1 ของเดือน
 }
 
 _lock = threading.Lock()

@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}ป้าย QR แบบตรวจประจำพื้นที่{% endblock %}
+{% block content %}
+<div class="page-head no-print"><div><h1>ป้าย QR แบบตรวจประจำพื้นที่</h1>
+  <p>พิมพ์แล้วติดที่พื้นที่ของแต่ละแผนก กรรมการสแกนแล้วเปิดแบบตรวจของพื้นที่นั้นในรอบที่เปิดอยู่ทันที คนของแผนกสแกนแล้วไปหน้าประเมินตัวเอง</p></div>
+  <div class="actions"><button class="btn primary" type="button" onclick="window.print()">พิมพ์</button></div></div>
+<form method="get" class="filters no-print" data-autosubmit style="margin-bottom:12px">
+  <label class="field"><span>แผนก</span><select name="dept"><option value="0">ทุกแผนก</option>{% for d in depts %}<option value="{{ d.id }}"{{ ' selected' if dept == d.id }}>{{ d.name }}</option>{% endfor %}</select></label>
+</form>
+{% if base.startswith('http://127.') or base.startswith('http://localhost') %}<p class="note no-print">ที่อยู่เว็บของระบบยังเป็นของเครื่องนี้ ({{ base }}) มือถือเครื่องอื่นจะเปิดไม่ได้ ตั้ง ที่อยู่เว็บของระบบ ที่หน้า ตั้งค่าและ AI ก่อนพิมพ์</p>{% endif %}
+{% if not cards %}<div class="empty"><h2>ยังไม่มีแผนกที่ผูกกับแบบประเมิน</h2><p>ผูกแผนกกับแบบประเมินที่หน้า จัดการ > แบบประเมิน 4 ระดับ ก่อน</p></div>{% endif %}
+<div class="qr-sheet">
+  {% for c in cards %}
+  <article class="qr-card">
+    <div class="qr-code">{{ c.svg|safe }}</div>
+    <div><p class="qr-dept">{{ c.dept.name }}</p><h2>{{ c.area }}</h2><p class="muted">แบบ {{ c.key }}{% if c.title %} · {{ c.title }}{% endif %}</p>
+      <p class="qr-how">สแกนเพื่อเปิดแบบตรวจ 5ส ของพื้นที่นี้</p><p class="muted" style="font-size:.75rem;word-break:break-all">{{ c.link }}</p></div>
+  </article>
+  {% endfor %}
+</div>
+{% endblock %}

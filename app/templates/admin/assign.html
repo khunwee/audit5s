@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}จัดตารางตรวจไขว้{% endblock %}
+{% block content %}
+{% include "admin/_nav.html" %}
+<div class="page-head"><div><h1>จัดตารางกรรมการตรวจไขว้</h1>
+  <p>เมื่อรอบมีตาราง กรรมการให้คะแนนในแบบตรวจได้เฉพาะแผนกที่ได้รับมอบหมาย และตรวจแผนกของตัวเองไม่ได้ (ผู้ดูแลระบบได้ทุกแผนก) ยกเลิกตารางเพื่อกลับไปแบบเดิมได้ทุกเมื่อ</p></div>
+  <div class="actions"><a class="btn small quiet" href="/assign{{ '?round=' ~ rnd.id if rnd }}">ดูความคืบหน้า</a></div></div>
+<form method="get" class="filters" data-autosubmit>
+  <label class="field"><span>รอบการตรวจ</span><select name="round">{% for r in rounds %}<option value="{{ r.id }}"{{ ' selected' if rnd and r.id == rnd.id }}>{{ r.name }}{{ ' (ปิดแล้ว)' if r.status == 'closed' }}</option>{% endfor %}</select></label>
+</form>
+{% if not rnd %}<div class="empty"><h2>ยังไม่มีรอบการตรวจ</h2></div>
+{% elif not pool %}<div class="empty"><h2>ยังไม่มีกรรมการ</h2><p>กรรมการคือบัญชีที่มีสิทธิ์ ยืนยันผล ปรับคะแนน ตั้งสิทธิ์ที่หน้า ผู้ใช้และสิทธิ์</p></div>
+{% else %}
+<section class="panel" style="margin-bottom:14px">
+  <h2 style="margin-top:0">จัดอัตโนมัติแบบหมุนเวียน</h2>
+  <p class="muted">ระบบเลือกกรรมการที่งานน้อยที่สุดก่อน ไม่ให้ตรวจแผนกของตัวเอง หลีกเลี่ยงคู่เดิมของรอบก่อน และเลื่อนลำดับทุกรอบ ตารางเดิมของรอบนี้จะถูกแทนที่</p>
+  <form method="post" action="/admin/assign/auto" data-confirm="จัดตารางใหม่ ตารางเดิมของรอบนี้จะถูกแทนที่">
+    <input type="hidden" name="round_id" value="{{ rnd.id }}">
+    <label class="field" style="max-width:220px"><span>กรรมการต่อแผนก</span><input type="number" name="per_dept" min="1" max="6" value="{{ per }}"></label>
+    <fieldset class="checks"><legend>กรรมการที่ร่วมตรวจรอบนี้ ({{ pool|length }} คน)</legend>
+      {% for u in pool %}<label class="check"><input type="checkbox" name="pool" value="{{ u.id }}"{{ ' checked' if u.role != 'admin' or pool|length < 3 }}> {{ u.full_name or u.username }} <span class="muted">{{ u.department.name if u.department else 'ไม่มีแผนก' }}</span></label>{% endfor %}
+    </fieldset>
+    <button class="btn primary" style="margin-top:8px">จัดตารางอัตโนมัติ</button>
+  </form>
+</section>
+<section class="panel">
+  <h2 style="margin-top:0">ตารางของรอบ {{ rnd.name }} ({{ depts|length }} แผนก)</h2>
+  <form method="post" action="/admin/assign/save">
+    <input type="hidden" name="round_id" value="{{ rnd.id }}">
+    <div class="table-wrap"><table>
+      <tr><th>แผนก</th>{% for i in range(slots) %}<th>กรรมการ {{ i + 1 }}</th>{% endfor %}</tr>
+      {% for d in depts %}{% set cur = current.get(d.id, []) %}
+      <tr><td>{{ d.name }}</td>
+        {% for i in range(slots) %}<td><select name="a_{{ d.id }}_{{ i }}"><option value="">-</option>
+          {% for u in pool %}{% if d.id not in own[u.id] %}<option value="{{ u.id }}"{{ ' selected' if cur|length > i and cur[i] == u.id }}>{{ u.full_name or u.username }}</option>{% endif %}{% endfor %}
+        </select></td>{% endfor %}</tr>
+      {% endfor %}
+    </table></div>
+    <div class="actions" style="margin-top:10px"><button class="btn primary">บันทึกตาราง</button></div>
+  </form>
+  {% if current %}<form method="post" action="/admin/assign/clear" style="margin-top:10px" data-confirm="ยกเลิกตารางตรวจไขว้ของรอบนี้"><input type="hidden" name="round_id" value="{{ rnd.id }}"><button class="btn small quiet">ยกเลิกตารางของรอบนี้</button></form>{% endif %}
+</section>
+{% endif %}
+{% endblock %}

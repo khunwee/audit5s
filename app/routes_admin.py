@@ -202,10 +202,11 @@ def round_action(rid: int, action: str, request: Request, user=Depends(current_u
         storage.compact(db)
         flash(request, f"ลบภาพเต็ม {n} ภาพของรอบ {rnd.name} แล้ว คะแนน คำอธิบาย และภาพย่อยังอยู่")
     else:   # delete
+        from . import blobstore
+        blobstore.drop_photo_images(db, q.all())
         ids = [r[0] for r in q.with_entities(Photo.id).all()]
         for i in range(0, len(ids), 200):
             chunk = ids[i:i + 200]
-            db.query(PhotoImage).filter(PhotoImage.photo_id.in_(chunk)).delete(synchronize_session=False)
             db.query(PhotoThumb).filter(PhotoThumb.photo_id.in_(chunk)).delete(synchronize_session=False)
         q.delete(synchronize_session=False)
         db.query(DeptSummary).filter(DeptSummary.round_id == rid).delete(synchronize_session=False)
@@ -831,7 +832,12 @@ def storage_wipe(request: Request, form=Depends(form_data), user=Depends(admin_u
         flash(request, f"ยังไม่ได้ลบอะไร พิมพ์คำว่า {WIPE_PHRASE} ให้ตรงเพื่อยืนยัน", "err")
         return back("/admin/storage")
     counts = dict(rounds=db.query(Round).count(), photos=db.query(Photo).count(), actions=db.query(Action).count())
-    for model in (PhotoImage, PhotoThumb):
+    from . import blobstore
+    from .db import AiExample, AuditAssignment, Blob, ItemPhoto, MonthlyReport, RedTag, SelfAudit
+    blobstore.drop_photo_images(db, db.query(Photo).filter(Photo.image_store == "supabase").all())
+    for ip in db.query(ItemPhoto).filter(ItemPhoto.store == "supabase").all():
+        blobstore.drop_item(db, ip)
+    for model in (PhotoImage, PhotoThumb, Blob, ItemPhoto, AuditAssignment, RedTag, SelfAudit, AiExample, MonthlyReport):
         db.query(model).delete(synchronize_session=False)
     for model in (Photo, DeptSummary, NotifyEvent, NotifyLog, Action, Round, AiUsage):
         db.query(model).delete(synchronize_session=False)
@@ -1514,6 +1520,8 @@ def photo_override(pid: int, request: Request, form=Depends(form_data), user=Dep
         p.verified_by, p.verified_at = user.full_name or user.username, now()
         close_appeal(db, p, user, note, "ปรับผลแล้ว")
         changed = [c["code"] for c in checks if c["changed"]]
+        from . import learn
+        learn.record_photo(db, p, checks, user, note)
         log(db, user, "override_score", f"ภาพ {p.id}: แก้ข้อ {', '.join(changed) or '-'} เหตุผล: {note}")
         if settings_store.load().get("auto_actions", True):
             act_mod.create_for_photo(db, p, user, settings_store.load())

@@ -30,7 +30,7 @@ def usage(db, s: dict) -> dict:
               แต่นำกลับมาใช้กับภาพใหม่) ใช้แจ้งเตือนผู้ดูแลก่อนชนเพดานของ host
     """
     img_bytes, n_img = db.query(func.coalesce(func.sum(Photo.image_bytes), 0), func.count(Photo.id)) \
-        .filter(Photo.has_image.is_(True)).one()
+        .filter(Photo.has_image.is_(True), (Photo.image_store == "db") | Photo.image_store.is_(None)).one()
     thumb_bytes, n_all = db.query(func.coalesce(func.sum(Photo.thumb_bytes), 0), func.count(Photo.id)).one()
     logical = int(img_bytes) + int(thumb_bytes) + int(n_all) * ROW_ESTIMATE
     budget = max(20, int(s.get("storage_budget_mb", 350))) * MB
@@ -94,10 +94,11 @@ def backup_reminders(db, s: dict) -> int:
 
 def purge_images(db, photo_ids: list) -> int:
     """ลบเฉพาะไฟล์ภาพเต็มของภาพที่ระบุ"""
+    from . import blobstore
     done = 0
     for i in range(0, len(photo_ids), 200):
         chunk = photo_ids[i:i + 200]
-        db.query(PhotoImage).filter(PhotoImage.photo_id.in_(chunk)).delete(synchronize_session=False)
+        blobstore.drop_photo_images(db, db.query(Photo).filter(Photo.id.in_(chunk)).all())
         done += db.query(Photo).filter(Photo.id.in_(chunk), Photo.has_image.is_(True)) \
             .update({"has_image": False, "purged_at": now()}, synchronize_session=False)
     db.commit()
@@ -107,7 +108,8 @@ def purge_images(db, photo_ids: list) -> int:
 def _eligible(db, s: dict):
     # ภาพที่ยังรอ AI วิเคราะห์ต้องเก็บภาพเต็มไว้ก่อน ไม่ลบอัตโนมัติ
     q = (db.query(Photo.id).join(Round, Round.id == Photo.round_id)
-         .filter(Photo.has_image.is_(True), Photo.status.notin_(["pending", "processing"])))
+         .filter(Photo.has_image.is_(True), Photo.status.notin_(["pending", "processing"]),
+                 (Photo.keep.is_(False)) | Photo.keep.is_(None)))
     if s.get("purge_requires_backup", True):
         q = q.filter(Round.last_backup_at.isnot(None), Photo.created_at <= Round.last_backup_at)
     return q

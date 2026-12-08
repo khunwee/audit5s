@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}ประเมินตัวเอง{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>ประเมินตัวเองของแผนก</h1><p>ให้คะแนนพื้นที่ของตัวเองก่อนกรรมการเข้าตรวจ ด้วยแบบประเมินเดียวกัน เมื่อกรรมการตรวจแล้ว ระบบแสดงข้อที่เห็นต่างกันมาก (ต่างตั้งแต่ {{ gap }} ระดับ) เพื่อปรับมาตรฐานให้ตรงกัน</p></div>
+  {% if rnd and dept and can_compare %}<div class="actions no-print"><a class="btn small" href="/self/compare?round={{ rnd.id }}&dept={{ dept.id }}">เทียบกับผลกรรมการ</a></div>{% endif %}</div>
+<form method="get" class="filters no-print" data-autosubmit>
+  <label class="field"><span>รอบการตรวจ</span><select name="round">{% for r in rounds %}<option value="{{ r.id }}"{{ ' selected' if rnd and r.id == rnd.id }}>{{ r.name }}{{ ' (ปิดแล้ว)' if r.status == 'closed' }}</option>{% endfor %}</select></label>
+  <label class="field"><span>แผนก</span><select name="dept"><option value="">เลือกแผนก</option>{% for d in depts %}<option value="{{ d.id }}"{{ ' selected' if dept and d.id == dept.id }}>{{ d.name }}</option>{% endfor %}</select></label>
+</form>
+{% if not rnd %}<div class="empty"><h2>ยังไม่มีรอบที่ใช้แบบประเมิน 4 ระดับ</h2></div>
+{% elif not dept %}<div class="empty"><h2>เลือกแผนก</h2></div>
+{% elif not forms %}<div class="empty"><h2>แผนกนี้ยังไม่มีแบบประเมินในรอบนี้</h2></div>
+{% else %}
+{% for f in forms %}
+<section class="panel" id="{{ 'focus' if focus == f.area_type else 'f-' ~ loop.index }}" style="margin-bottom:14px">
+  <div class="area-head" style="margin-top:0"><h2>{{ f.area_type }}</h2>
+    <span class="muted">ให้คะแนนแล้ว {{ f.filled }} / {{ f.rows|length }} ข้อ
+      {% if f.locked %}, ส่งแล้วโดย {{ f.sa.submitted_by }} {{ f.sa.submitted_at|dt }}{% elif f.sa %}, ร่างล่าสุด {{ f.sa.updated_by }} {{ f.sa.updated_at|dt }}{% endif %}</span></div>
+  {% if f.locked %}
+    <p class="st-good">ส่งผลประเมินตัวเองแล้ว{% if f.n %}: ประเมินตัวเอง {{ f.self_pct|num }}% กรรมการ {{ f.committee_pct|num }}% ต่างกันมาก {{ f.big }} ข้อ{% endif %}</p>
+    {% if can(user, 'score') %}<form method="post" action="/self/unlock" data-confirm="เปิดให้แผนกแก้ผลประเมินตัวเอง"><input type="hidden" name="id" value="{{ f.sa.id }}"><button class="btn small quiet">เปิดให้แผนกแก้</button></form>{% endif %}
+  {% elif f.started and user.role != 'admin' %}
+    <p class="note">กรรมการเริ่มตรวจแบบนี้แล้ว จึงประเมินตัวเองไม่ได้ (ต้องประเมินก่อนกรรมการเข้าตรวจ)</p>
+  {% endif %}
+  <form method="post" action="/self/save" data-offline="ประเมินตัวเอง {{ dept.name }} / {{ f.area_type }}">
+    <input type="hidden" name="round_id" value="{{ rnd.id }}"><input type="hidden" name="dept_id" value="{{ dept.id }}"><input type="hidden" name="area_type" value="{{ f.area_type }}">
+    {% set can_edit = editable and not f.locked and (not f.started or user.role == 'admin') %}
+    <div class="table-wrap"><table class="sheet">
+      <tr><th>ข้อ</th><th>หัวข้อตรวจ</th><th class="r">ประเมินตัวเอง</th></tr>
+      {% for r in f.rows %}
+      <tr><td><b>{{ r.it.code }}</b></td>
+        <td>{{ r.it.text }}
+          {% if can_edit %}
+          <div class="levels-pick">
+            {% for lv in (4, 3, 2, 1) %}<label class="lv-opt"><input type="radio" name="score_{{ r.it.code }}" value="{{ lv }}"{{ ' checked' if r.self == lv }}><span><b>{{ lv }} {{ levels[lv] }}</b> {{ r.it.levels[lv - 1] }}</span></label>{% endfor %}
+          </div>
+          <label class="field" style="margin-top:6px"><span>หมายเหตุ <em>ไม่บังคับ</em></span><input type="text" name="note_{{ r.it.code }}" value="{{ r.note }}" maxlength="600"></label>
+          {% elif r.note %}<br><span class="muted">หมายเหตุ: {{ r.note }}</span>{% endif %}
+        </td>
+        <td class="r">{% if r.self %}<b>{{ r.self }}</b><span class="of4"> / 4</span>{% else %}-{% endif %}</td></tr>
+      {% endfor %}
+    </table></div>
+    {% if can_edit %}<div class="actions" style="margin-top:10px">
+      <button class="btn" name="submit" value="0">บันทึกร่าง</button>
+      <button class="btn primary" name="submit" value="1">ส่งผลประเมินตัวเอง</button></div>{% endif %}
+  </form>
+</section>
+{% endfor %}
+{% endif %}
+{% endblock %}

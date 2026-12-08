@@ -59,7 +59,7 @@ pip install pytest
 pytest -q
 ```
 
-ควรได้ `121 passed`
+ควรได้ `133 passed`
 
 ## ส่วน C นำโค้ดขึ้น GitHub
 
@@ -70,7 +70,7 @@ pytest -q
 cd C:\Projects\fives-vision
 git init
 git add .
-git commit -m "5S Vision 1.10.0"
+git commit -m "5S Vision 1.11.0"
 git branch -M main
 git remote add origin https://github.com/ชื่อบัญชี/fives-vision.git
 git push -u origin main
@@ -146,7 +146,7 @@ postgresql://neondb_owner:xxxxxxxx@ep-xxxx-pooler.ap-southeast-1.aws.neon.tech/n
 
 1. เปิดลิงก์ `https://ชื่อบริการ.onrender.com`
 2. เข้าสู่ระบบด้วย `admin` กับรหัสใน `ADMIN_PASSWORD` ระบบจะให้ตั้งรหัสผ่านใหม่ทันที
-3. ตรวจว่าระบบทำงาน: เปิด `https://ชื่อบริการ.onrender.com/healthz` ควรเห็น `{"ok":true,"version":"1.10.0"}`
+3. ตรวจว่าระบบทำงาน: เปิด `https://ชื่อบริการ.onrender.com/healthz` ควรเห็น `{"ok":true,"version":"1.11.0"}`
 
 ถ้า build ไม่ผ่านหรือเปิดไม่ได้ ดูแท็บ Logs ของบริการ แล้วเทียบกับส่วน J
 
@@ -312,3 +312,14 @@ python tools\reset_admin.py admin รหัสใหม่อย่างน้�
 ปิดหน้าต่าง Command Prompt นั้นหลังเสร็จ เพื่อไม่ให้ `run.bat` ครั้งถัดไปไปต่อกับฐานข้อมูลบน Neon โดยไม่ตั้งใจ
 
 ข้อจำกัดและราคาของ Render, Neon และ Google AI Studio เปลี่ยนได้ ตรวจหน้าเงื่อนไขของแต่ละเจ้าอีกครั้งก่อนใช้งานจริง (ข้อมูลในคู่มือนี้ตรวจเมื่อพฤศจิกายน 2026)
+
+
+## ตั้งค่า Supabase Storage (รุ่น 1.11)
+
+1. เข้า https://supabase.com สมัครด้วยบัญชี GitHub (แผนฟรีไม่ต้องผูกบัตร) กด New project เลือกภูมิภาค Southeast Asia (Singapore)
+2. Project Settings > API Keys: คัดลอก Project URL และ Secret key (sb_secret_...) ห้ามใช้ publishable key
+3. วิธีที่ปลอดภัยที่สุด: ที่ Render > Environment เพิ่ม `SUPABASE_URL` และ `SUPABASE_KEY` แล้ว Save (ระบบรีสตาร์ตเอง)
+   หรือใส่ในหน้า จัดการ > ที่เก็บภาพ (Supabase) ของระบบก็ได้
+4. หน้า จัดการ > ที่เก็บภาพ เลือก Supabase Storage แล้วกดบันทึก ระบบสร้าง bucket แบบส่วนตัวชื่อ fives-photos และทดสอบให้
+5. กด ย้ายภาพเดิมไป Supabase รอจนภาพเต็มในฐานข้อมูลเหลือ 0 แล้วไปหน้า พื้นที่และสำรองข้อมูล กด คืนพื้นที่
+6. Supabase แผนฟรีจะหยุดโปรเจกต์ที่ไม่มีการใช้งาน 7 วัน ถ้าโรงงานส่งภาพทุกสัปดาห์จะไม่ถูกหยุด ถ้าถูกหยุด เข้า Supabase กด Restore ภาพไม่หาย

@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}ที่เก็บภาพ (Supabase){% endblock %}
+{% block content %}
+{% include "admin/_nav.html" %}
+<div class="page-head"><div><h1>ที่เก็บภาพ</h1>
+  <p>Neon ฟรีมีพื้นที่ 0.5 GB ถ้าเก็บภาพเต็มในฐานข้อมูลจะเต็มเร็ว ย้ายภาพเต็มไปที่ Supabase Storage (ฟรี 1 GB ไม่ต้องผูกบัตร) แล้วฐานข้อมูลจะเหลือแค่คะแนน ข้อความ และภาพย่อ
+  ถ้าส่งภาพไป Supabase ไม่สำเร็จ ระบบเก็บลงฐานข้อมูลไว้ก่อน ภาพไม่หาย</p></div></div>
+<div class="tiles" style="margin-bottom:14px">
+  <div class="tile {{ 'good' if backend == 'supabase' else 'ink' }}"><b>{{ 'Supabase' if backend == 'supabase' else 'ฐานข้อมูล' }}</b><span>ภาพใหม่เก็บที่</span></div>
+  <div class="tile ink"><b>{{ n.db }}</b><span>ภาพเต็มในฐานข้อมูล ({{ n.db_bytes|mb }})</span></div>
+  <div class="tile ink"><b>{{ n.supabase }}</b><span>ภาพเต็มใน Supabase ({{ n.supabase_bytes|mb }} จาก {{ settings.supa_limit_mb }} MB)</span></div>
+  <div class="tile ink"><b>{{ n.items_db + n.items_supabase }}</b><span>ภาพหลักฐานรายข้อ / Red Tag</span></div>
+</div>
+<section class="panel" style="margin-bottom:14px">
+  <h2 style="margin-top:0">ตั้งค่า Supabase Storage</h2>
+  <ol class="muted">
+    <li>เข้า supabase.com สร้างโปรเจกต์ (แผนฟรี ไม่ต้องผูกบัตร) เลือกภูมิภาคใกล้ที่สุด เช่น Singapore</li>
+    <li>Project Settings > API Keys: คัดลอก <b>Project URL</b> และ <b>Secret key</b> (sb_secret_...) หรือ service_role key แบบเดิม ห้ามใช้ publishable/anon key</li>
+    <li>วางในช่องด้านล่าง เลือก เก็บภาพใหม่ที่ Supabase แล้วกดบันทึก ระบบสร้าง bucket แบบส่วนตัว (private) ให้เอง แล้วทดสอบเขียน อ่าน ลบ</li>
+    <li>กด ย้ายภาพเดิมไป Supabase เพื่อคืนพื้นที่ในฐานข้อมูล (หลังย้ายเสร็จ กด คืนพื้นที่ ที่หน้าพื้นที่และสำรองข้อมูล)</li>
+  </ol>
+  {% if c.from_env %}<p class="note">ตั้งค่าผ่านตัวแปร SUPABASE_URL / SUPABASE_KEY ของ host แล้ว ค่าในหน้านี้ใช้เฉพาะเลือกที่เก็บ</p>{% endif %}
+  <form method="post" action="/admin/cloud/save">
+    <fieldset><legend>ภาพใหม่เก็บที่</legend>
+      <label class="check"><input type="radio" name="img_store" value="db"{{ ' checked' if settings.img_store != 'supabase' }}> ฐานข้อมูล (แบบเดิม)</label>
+      <label class="check"><input type="radio" name="img_store" value="supabase"{{ ' checked' if settings.img_store == 'supabase' }}> Supabase Storage</label></fieldset>
+    <div class="grid-2">
+      <label class="field"><span>Project URL</span><input type="url" name="supa_url" maxlength="200" value="{{ settings.supa_url }}" placeholder="https://abcd1234.supabase.co"></label>
+      <label class="field"><span>Secret key {% if key_set %}<em>ตั้งไว้แล้ว {{ key_hint }} เว้นว่างเพื่อใช้ค่าเดิม</em>{% endif %}</span><input type="password" name="supa_key" maxlength="400" autocomplete="off" placeholder="{{ 'ใส่ใหม่เพื่อเปลี่ยน' if key_set else 'sb_secret_...' }}"></label>
+    </div>
+    <div class="grid-2">
+      <label class="field"><span>ชื่อ bucket</span><input type="text" name="supa_bucket" maxlength="60" value="{{ settings.supa_bucket }}"></label>
+      <label class="field"><span>ความจุที่ใช้ได้ (MB) <em>ฟรี = 1000</em></span><input type="number" name="supa_limit_mb" min="100" value="{{ settings.supa_limit_mb }}"></label>
+    </div>
+    <div class="actions"><button class="btn primary">บันทึก</button></div>
+  </form>
+  {% if c.ready %}<form method="post" action="/admin/cloud/test" style="margin-top:8px"><button class="btn small quiet">ทดสอบการเชื่อมต่อ</button></form>{% endif %}
+  <p class="muted" style="margin-top:8px">key ถูกเก็บในฐานข้อมูลของระบบและไม่ถูกส่งออกในไฟล์สำรอง ถ้าต้องการให้ปลอดภัยกว่านี้ ตั้งเป็นตัวแปร SUPABASE_URL และ SUPABASE_KEY ที่หน้า Environment ของ Render</p>
+</section>
+<section class="panel">
+  <h2 style="margin-top:0">ย้ายภาพเดิมไป Supabase</h2>
+  {% if move.running %}<p class="note">กำลังย้าย: ย้ายแล้ว {{ move.moved }} ภาพ ไม่สำเร็จ {{ move.failed }} ภาพ (รีเฟรชเพื่อดูความคืบหน้า)</p>
+  {% elif move.finished %}<p class="muted">ย้ายครั้งล่าสุดเสร็จเมื่อ {{ move.finished|dt }}: ย้ายได้ {{ move.moved }} ภาพ ไม่สำเร็จ {{ move.failed }} ภาพ{{ ' (' ~ move.error ~ ')' if move.error }}</p>{% endif %}
+  {% if backend == 'supabase' and (n.db or n.items_db) %}
+  <form method="post" action="/admin/cloud/move" data-confirm="ย้ายภาพเต็มที่อยู่ในฐานข้อมูลไป Supabase"><button class="btn primary">ย้ายภาพเดิมไป Supabase ({{ n.db + n.items_db }} ภาพ)</button></form>
+  {% elif backend != 'supabase' %}<p class="muted">เปิดใช้ Supabase ก่อน</p>{% else %}<p class="st-good">ภาพเต็มทั้งหมดอยู่ใน Supabase แล้ว</p>{% endif %}
+</section>
+{% endblock %}

@@ -117,7 +117,8 @@ def create_photo(db, s: dict, *, rnd: Round, department_id: int, raw: bytes, are
               area_id=area.id if area is not None else None, verified_by="", queued_at=now())
     db.add(p)
     db.flush()
-    db.add(PhotoImage(photo_id=p.id, data=img["image"]))
+    from . import blobstore
+    blobstore.put_photo(db, p, img["image"], s)
     db.add(PhotoThumb(photo_id=p.id, data=img["thumb"]))
     notify.emit(db, "upload", round_id=rnd.id, department_id=department_id, photo_id=p.id)
     db.commit()

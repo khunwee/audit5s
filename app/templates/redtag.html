@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}{{ t.tag_no }}{% endblock %}
+{% block content %}
+{% set late = t.status == 'open' and t.due_date and t.due_date < today %}
+<div class="page-head"><div><h1>{{ t.tag_no }}: {{ t.item_name }}</h1><p>{{ t.department.name }}{{ ', ' ~ t.area_name if t.area_name }}</p></div>
+  <div class="actions no-print"><a class="btn small" href="/redtags/{{ t.id }}/tag" target="_blank">พิมพ์ป้าย Red Tag</a>
+  {% if manage and t.status != 'closed' %}<a class="btn small quiet" href="/redtags/{{ t.id }}?edit=1">แก้ไข</a>{% endif %}
+  <a class="btn small quiet" href="/redtags?dept={{ t.department_id }}">ทะเบียน</a></div></div>
+<div class="grid-2">
+  <section class="panel">
+    {% if ip %}<a href="/items/{{ ip.id }}/image" target="_blank"><img src="/items/{{ ip.id }}/image" alt="{{ t.item_name }}" style="width:100%;border-radius:10px"></a>
+    {% else %}<p class="muted">ยังไม่มีภาพ</p>{% endif %}
+  </section>
+  <section class="panel">
+    <div class="table-wrap"><table>
+      <tr><th>สถานะ</th><td>{% if late %}<span class="chip chip-error">เลยกำหนดตัดสิน {{ (today - t.due_date).days }} วัน</span>{% else %}{{ TAG_STATUS.get(t.status, t.status) }}{% endif %}</td></tr>
+      <tr><th>จำนวน</th><td>{{ t.qty|num }} {{ t.unit }}</td></tr>
+      <tr><th>ประเภท / เหตุผล</th><td>{{ t.category or '-' }} / {{ t.reason or '-' }}</td></tr>
+      {% if t.value is not none %}<tr><th>มูลค่าโดยประมาณ</th><td>{{ t.value|num }} บาท</td></tr>{% endif %}
+      {% if t.check_code %}<tr><th>ข้อของแบบประเมิน</th><td>{{ t.check_code }}</td></tr>{% endif %}
+      <tr><th>ติดเมื่อ</th><td>{{ t.created_at|dt }} โดย {{ t.created_by }}</td></tr>
+      <tr><th>ต้องตัดสินภายใน</th><td>{{ t.due_date|d }}</td></tr>
+      {% if t.note %}<tr><th>รายละเอียด</th><td>{{ t.note }}</td></tr>{% endif %}
+      {% if t.decision %}<tr><th>ผลการตัดสิน</th><td><b>{{ DECISIONS.get(t.decision) }}</b>{{ ': ' ~ t.decision_note if t.decision_note }}<br><span class="muted">{{ t.decided_by }} {{ t.decided_at|dt }}</span></td></tr>{% endif %}
+      {% if t.status == 'closed' %}<tr><th>ดำเนินการแล้ว</th><td>{{ t.close_note }}<br><span class="muted">{{ t.closed_by }} {{ t.closed_at|dt }}</span></td></tr>{% endif %}
+    </table></div>
+    {% if manage and t.status == 'open' %}
+    <form method="post" action="/redtags/{{ t.id }}/decide" style="margin-top:12px">
+      <fieldset><legend>ตัดสินว่าจะทำอย่างไร</legend>
+        {% for k, v in DECISIONS.items() %}<label class="check"><input type="radio" name="decision" value="{{ k }}"> {{ v }}</label>{% endfor %}</fieldset>
+      <label class="field"><span>รายละเอียด <em>บังคับเมื่อย้าย เก็บ หรือขาย</em></span><input type="text" name="decision_note" maxlength="1000" placeholder="เช่น ย้ายไปคลังกลาง ชั้น C"></label>
+      <button class="btn primary">บันทึกผลการตัดสิน</button>
+    </form>
+    {% elif manage and t.status == 'decided' %}
+    <form method="post" action="/redtags/{{ t.id }}/close" style="margin-top:12px">
+      <label class="field"><span>สิ่งที่ทำไปแล้ว</span><input type="text" name="close_note" maxlength="1000" required placeholder="เช่น ส่งทิ้งตามใบส่งเลขที่ 123"></label>
+      <button class="btn primary">ปิด Red Tag</button>
+    </form>
+    {% endif %}
+    {% if can(user, 'score') and t.status != 'open' %}<form method="post" action="/redtags/{{ t.id }}/reopen" style="margin-top:10px" data-confirm="เปิดให้ตัดสินใหม่"><button class="btn small quiet">เปิดให้ตัดสินใหม่</button></form>{% endif %}
+  </section>
+</div>
+{% endblock %}

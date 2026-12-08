@@ -473,3 +473,28 @@ table.plan td.c { text-align: center; }
 ol.whys { margin: 0 0 4px; padding-left: 1.3em; }
 fieldset.whys-in { border: 1px solid var(--line, #ddd); border-radius: 8px; padding: 6px 12px 0; margin: 0 0 10px; }
 fieldset.whys-in legend { font-weight: 600; padding: 0 4px; }
+
+/* ---------------------------------------------------------------- รุ่น 1.11 */
+.outbox { position: fixed; left: 12px; right: 12px; bottom: 76px; z-index: 50; background: var(--ink); color: #fff; border-radius: 10px;
+  padding: 10px 14px; box-shadow: 0 6px 20px rgba(0,0,0,.25); font-size: .92rem; }
+.outbox button { background: var(--tape); color: var(--ink); border: 0; border-radius: 6px; padding: 4px 10px; font: inherit; cursor: pointer; margin-left: 4px; }
+.outbox ul { margin: 8px 0 0; padding-left: 18px; max-height: 40vh; overflow: auto; }
+.outbox li { margin-bottom: 6px; } .outbox em { color: #FCA5A5; font-style: normal; } .outbox small { opacity: .7; }
+@media (min-width: 900px) { .outbox { bottom: 16px; left: auto; max-width: 460px; } }
+.ba-pair { display: flex; gap: 12px; flex-wrap: wrap; margin: 8px 0; }
+.ba-pair figure { margin: 0; } .ba-pair img { width: 160px; height: 120px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); }
+.ba-pair figcaption { font-size: .8rem; color: var(--ink-2); }
+.item-thumbs { display: inline-flex; gap: 6px; margin-left: 6px; vertical-align: middle; }
+.item-thumbs img { width: 46px; height: 46px; object-fit: cover; border-radius: 6px; border: 1px solid var(--line); }
+.photo-pick { margin-top: 6px; } .photo-pick input[type=file] { font-size: .85rem; }
+.chart { width: 100%; height: auto; display: block; margin: 8px 0 12px; font-family: var(--body); }
+.radar-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+.radar-card { margin: 0; background: #FAFBF9; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
+.radar-card figcaption { font-size: .9rem; } .radar-card .chart { margin: 4px 0 0; }
+.quick-links { display: flex; flex-wrap: wrap; gap: 8px; }
+.quick-links a { background: var(--paper); border: 1.5px solid var(--line); border-radius: 999px; padding: 6px 14px; text-decoration: none; color: var(--ink); font-size: .92rem; }
+.quick-links a:hover { border-color: var(--ink); }
+tr.gap-big td { background: #FEE2E2; } tr.gap-small td { background: #FEF9C3; }
+.prompt-preview { white-space: pre-wrap; font-size: .85rem; background: #F3F4F6; padding: 10px; border-radius: 8px; }
+fieldset.checks { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 2px 12px; }
+@media print { .outbox, .quick-links { display: none !important; } .radar-grid { grid-template-columns: repeat(3, 1fr); } }

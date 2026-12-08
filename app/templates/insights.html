@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% block title %}Dashboard เชิงลึก{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Dashboard เชิงลึก</h1><p>แนวโน้มรายแผนก, ใยแมงมุม S1 ถึง S5, ข้อที่ได้คะแนนต่ำบ่อยที่สุด (Pareto) และการปิดงานแก้ไข</p></div>
+  <div class="actions no-print"><a class="btn small quiet" href="/ranking">อันดับ</a>{% if can(user, 'export') %}<a class="btn small" href="/reports">รายงานประจำเดือน</a>{% endif %}<button class="btn small quiet" type="button" onclick="window.print()">พิมพ์</button></div></div>
+<form method="get" class="filters no-print" data-autosubmit>
+  <label class="field"><span>รอบที่ใช้กับใยแมงมุมและ Pareto</span><select name="round">{% for r in all_rounds %}<option value="{{ r.id }}"{{ ' selected' if rnd and r.id == rnd.id }}>{{ r.name }}</option>{% endfor %}</select></label>
+  <label class="field"><span>แนวโน้มย้อนหลัง</span><select name="n">{% for k in (3, 4, 6, 8, 12) %}<option value="{{ k }}"{{ ' selected' if n == k }}>{{ k }} รอบ</option>{% endfor %}</select></label>
+  {% if groups %}<label class="field"><span>กลุ่มแผนก</span><select name="group"><option value="">ทุกกลุ่ม</option>{% for g in groups %}<option{{ ' selected' if g == group }}>{{ g }}</option>{% endfor %}</select></label>{% endif %}
+</form>
+{% if not rnd %}<div class="empty"><h2>ยังไม่มีรอบการตรวจที่ดูผลได้</h2></div>
+{% else %}
+<div class="tiles" style="margin:14px 0">
+  <div class="tile ink"><b>{{ tr.factory[-1]|num if tr.factory and tr.factory[-1] is not none else '-' }}%</b><span>เฉลี่ยทั้งโรงงานรอบล่าสุด</span></div>
+  <div class="tile {{ 'good' if (acts.total.rate or 0) >= 80 else 'mid' if (acts.total.rate or 0) >= 50 else 'low' }}"><b>{{ acts.total.rate|num if acts.total.rate is not none else '-' }}%</b><span>อัตราปิดงานแก้ไข ({{ tr.rounds|length }} รอบ)</span></div>
+  <div class="tile ink"><b>{{ acts.total.avg_days|num if acts.total.avg_days is not none else '-' }}</b><span>วันเฉลี่ยที่ใช้ปิดงาน</span></div>
+  <div class="tile low"><b>{{ acts.total.overdue }}</b><span>งานเลยกำหนด</span></div>
+  <div class="tile mid"><b>{{ tags.open }}</b><span>Red Tag รอตัดสิน</span></div>
+</div>
+
+<section class="panel" style="margin-bottom:14px">
+  <h2 style="margin-top:0">ก. แนวโน้มคะแนนรายแผนก</h2>
+  {% if tr.rounds|length > 1 %}{{ trend_svg|safe }}{% else %}<p class="muted">ต้องมีอย่างน้อย 2 รอบจึงแสดงแนวโน้มได้</p>{% endif %}
+  <div class="table-wrap"><table>
+    <tr><th>แผนก</th>{% for r in tr.rounds %}<th class="r">{{ r.name }}</th>{% endfor %}<th class="r">เปลี่ยนแปลง</th></tr>
+    {% for row in tr.rows|sort(attribute='dept.name') %}<tr><td>{{ row.dept.name }}</td>{% for v in row['values'] %}<td class="r">{{ v|num if v is not none else '-' }}</td>{% endfor %}
+      <td class="r">{% if row.delta is not none %}<b class="{{ 'st-good' if row.delta > 0 else 'st-low' if row.delta < 0 else '' }}">{{ '%+.1f'|format(row.delta) }}</b>{% else %}-{% endif %}</td></tr>{% endfor %}
+  </table></div>
+</section>
+
+<section class="panel" style="margin-bottom:14px">
+  <h2 style="margin-top:0">ข. ใยแมงมุม S1 ถึง S5 รายแผนก ({{ rnd.name }})</h2>
+  <p class="muted">{% for a in rd.axes %}{{ a }} = {{ rd.names[a]|short }}{{ ', ' if not loop.last }}{% endfor %} · เส้นประสีเทา = เฉลี่ยทั้งโรงงาน</p>
+  <div class="radar-grid">
+    <figure class="radar-card"><figcaption><b>เฉลี่ยทั้งโรงงาน</b></figcaption>{{ factory_radar|safe }}</figure>
+    {% for x, svg in radars %}<figure class="radar-card"><figcaption><b>{{ x.dept.name }}</b> {{ x.avg|num }}%{% if x.weakest %}<br><span class="muted">จุดอ่อน: {{ rd.names[x.weakest]|short }}</span>{% endif %}</figcaption>{{ svg|safe }}</figure>{% endfor %}
+  </div>
+</section>
+
+<section class="panel" style="margin-bottom:14px">
+  <h2 style="margin-top:0">ค. Pareto ข้อที่ได้คะแนนต่ำบ่อยที่สุดทั้งโรงงาน</h2>
+  <p class="muted">นับข้อที่ได้ 1 หรือ 2 (หรือไม่ผ่าน) ของทุกแผนก แท่ง = จำนวนครั้ง เส้นแดง = ร้อยละสะสม เส้นประ = 80%</p>
+  <h3>รอบ {{ rnd.name }}{% if par.total %}: {{ par.total }} ครั้ง, {{ par.vital }} ข้อแรกคิดเป็นราว 80%{% endif %}</h3>
+  {% if par['items'] %}{{ pareto_svg|safe }}{% else %}<p class="muted">ไม่มีข้อที่ได้คะแนนต่ำในรอบนี้</p>{% endif %}
+  {% if par['items'] %}<div class="table-wrap"><table>
+    <tr><th>ข้อ</th><th>หัวข้อตรวจ</th><th>แบบประเมิน</th><th class="r">ครั้ง</th><th class="r">แผนก</th><th class="r">สะสม</th></tr>
+    {% for e in par['items'] %}<tr><td><b>{{ e.code }}</b></td><td>{{ e.text }}</td><td class="muted">{{ e.area }}</td><td class="r">{{ e.count }}</td><td class="r" title="{{ e.depts|join(', ') }}">{{ e.n_depts }}</td><td class="r">{{ e.cum|num }}%</td></tr>{% endfor %}
+  </table></div>{% endif %}
+  {% if tr.rounds|length > 1 and par_all['items'] %}<h3>รวม {{ tr.rounds|length }} รอบล่าสุด: {{ par_all.total }} ครั้ง</h3>{{ pareto_all_svg|safe }}{% endif %}
+</section>
+
+<section class="panel" style="margin-bottom:14px">
+  <h2 style="margin-top:0">ง. อัตราปิดงานแก้ไขและเวลาที่ใช้ ({{ tr.rounds|length }} รอบล่าสุด)</h2>
+  <p class="muted">ทั้งหมด {{ acts.total.total }} งาน ปิดแล้ว {{ acts.total.done }} ({{ acts.total.rate|num if acts.total.rate is not none else '-' }}%) ปิดทันกำหนด {{ acts.total.ontime_rate|num if acts.total.ontime_rate is not none else '-' }}% ตรวจยืนยันแล้ว {{ acts.total.verified }} งาน</p>
+  {{ close_svg|safe }}
+  <div class="table-wrap"><table>
+    <tr><th>แผนก</th><th class="r">งาน</th><th class="r">ปิดแล้ว</th><th class="r">เปิดอยู่</th><th class="r">เลยกำหนด</th><th class="r">อัตราปิด</th><th class="r">ทันกำหนด</th><th class="r">วันเฉลี่ย</th></tr>
+    {% for e in acts.depts %}<tr><td>{{ e.dept.name if e.dept else '-' }}</td><td class="r">{{ e.total }}</td><td class="r">{{ e.done }}</td><td class="r">{{ e.open }}</td>
+      <td class="r">{% if e.overdue %}<b class="st-low">{{ e.overdue }}</b>{% else %}0{% endif %}</td><td class="r">{{ e.rate|num if e.rate is not none else '-' }}%</td>
+      <td class="r">{{ e.ontime_rate|num if e.ontime_rate is not none else '-' }}{{ '%' if e.ontime_rate is not none }}</td><td class="r">{{ e.avg_days|num if e.avg_days is not none else '-' }}</td></tr>{% endfor %}
+  </table></div>
+</section>
+
+{% if gaps %}
+<section class="panel" style="margin-bottom:14px">
+  <h2 style="margin-top:0">ประเมินตัวเองเทียบผลกรรมการ ({{ rnd.name }})</h2>
+  <div class="table-wrap"><table>
+    <tr><th>แผนก</th><th class="r">ประเมินตัวเอง</th><th class="r">กรรมการ</th><th class="r">ต่าง</th><th class="r">ข้อที่ต่างกันมาก</th><th></th></tr>
+    {% for g in gaps %}<tr><td>{{ g.dept.name }}</td><td class="r">{{ g.self_pct|num }}%</td><td class="r">{{ g.committee_pct|num }}%</td>
+      <td class="r"><b class="{{ 'st-low' if g.gap > 10 else '' }}">{{ '%+.1f'|format(g.gap) }}</b></td><td class="r">{{ g.big }}</td>
+      <td><a href="/self/compare?round={{ rnd.id }}&dept={{ g.dept.id }}">ดูรายข้อ</a></td></tr>{% endfor %}
+  </table></div>
+</section>
+{% endif %}
+
+<section class="panel">
+  <h2 style="margin-top:0">Red Tag</h2>
+  <p>ทั้งหมด {{ tags.total }} รายการ: รอตัดสิน {{ tags.open }} (เลยกำหนด {{ tags.overdue }}), รอดำเนินการ {{ tags.decided }}, เสร็จแล้ว {{ tags.closed }} <a href="/redtags">เปิดทะเบียน</a></p>
+</section>
+{% endif %}
+{% endblock %}

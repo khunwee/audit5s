@@ -12,7 +12,8 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import config, notify, routes_admin, routes_main, routes_tv, scheduler, settings_store, worker
+from . import (config, notify, routes_admin, routes_field, routes_insight, routes_main, routes_tv, scheduler,
+               settings_store, worker)
 from .db import SessionLocal, User, init_db
 from .security import NeedLogin, NeedPasswordChange
 from .web import render
@@ -46,6 +47,8 @@ app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")
 app.include_router(routes_main.router)
 app.include_router(routes_tv.router)
 app.include_router(routes_admin.router)
+app.include_router(routes_field.router)
+app.include_router(routes_insight.router)
 
 
 @app.middleware("http")

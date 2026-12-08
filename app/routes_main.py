@@ -498,6 +498,12 @@ def action_change(aid: int, what: str, request: Request, form=Depends(form_data)
     if what == "close":
         note = (form.get("note") or "").strip()[:1000]
         _apply_rca(act, form)
+        from . import fieldwork
+        up = fieldwork.upload_of(form, "after_photo")
+        if up is not None:
+            ip = fieldwork.save_item_photo(db, fieldwork.read_upload(up), settings_store.load(), user, act.round_id,
+                                           act.department_id, act.area_name, act.check_code, "after")
+            act.after_item_photo_id = ip.id
         strict = act_mod.needs_evidence(db, act)
         has_after = bool(act.after_photo_id) or (act.photo_id and db.query(Photo).filter(
             Photo.after_of == act.photo_id, Photo.status == "done").count() > 0)
@@ -507,6 +513,9 @@ def action_change(aid: int, what: str, request: Request, form=Depends(form_data)
             flash(request, "แบบประเมินกำหนดให้ระบุสาเหตุที่แท้จริงและการแก้ไขถาวรก่อนปิดงาน", "err")
         elif strict and act.photo_id and not has_after:
             flash(request, "ส่งภาพหลังแก้ไขในมุมเดิมก่อนปิดงาน (กด ส่งภาพหลังแก้ไข) เพื่อให้มีหลักฐานก่อน-หลังตามแบบประเมิน", "err")
+        elif strict and act.item_photo_id and not act.after_item_photo_id:
+            db.commit()                    # เก็บ 5 Why ที่กรอกไว้ ไม่ให้ต้องพิมพ์ใหม่
+            flash(request, "แนบภาพหลังแก้ไขในมุมเดียวกับภาพหลักฐานก่อนปิดงาน (ช่อง ภาพหลังแก้ไข)", "err")
         else:
             act.status, act.closed_at, act.closed_by, act.close_note = "done", now(), user.full_name or user.username, note
             log(db, user, "close_action", f"งาน {act.id} {act.area_name}: {note[:200]}")
@@ -648,8 +657,26 @@ def sheet_page(request: Request, round: int = 0, dept: int = 0, type: str = "", 
     d = next((x for x in depts if x.id == dept), None)
     ctx = _sheet_context(db, rnd, d, type, s) if rnd and d else {}
     editable = bool(rnd and d and can(user, "score") and (rnd.status == "open" or user.role == "admin"))
+    extra = {}
+    if rnd and d:
+        from . import fieldwork
+        from .db import RedTag, SelfAudit
+        if editable:
+            try:
+                fieldwork.check_auditor(db, user, rnd, d.id)
+            except HTTPException as e:
+                editable, extra["not_assigned"] = False, e.detail
+        extra["item_photos"] = fieldwork.item_photos(db, rnd.id, d.id)
+        extra["self_scores"] = {x.area_type: (x.scores or {}) for x in db.query(SelfAudit).filter(
+            SelfAudit.round_id == rnd.id, SelfAudit.department_id == d.id, SelfAudit.submitted_at.isnot(None)).all()}
+        tags = db.query(RedTag).filter(RedTag.department_id == d.id).all()
+        extra["redtag"] = dict(open=sum(1 for t in tags if t.status == "open"), decided=sum(1 for t in tags if t.status == "decided"),
+                               closed=sum(1 for t in tags if t.status == "closed"),
+                               round=sum(1 for t in tags if t.round_id == rnd.id))
+        extra["auditors"] = [a for a in fieldwork.assignments(db, rnd.id) if a.department_id == d.id]
+        extra["users"] = {u.id: u for u in db.query(User).filter(User.id.in_([a.user_id for a in extra["auditors"]] or [-1])).all()}
     return render(request, "sheet.html", user, db, rounds=rounds, rnd=rnd, depts=depts, dept=d, editable=editable,
-                  levels=rules.SCORE_WORDS, **ctx)
+                  levels=rules.SCORE_WORDS, sheet_photo_required=bool(s.get("sheet_photo_required", True)), **ctx, **extra)
 
 
 def _sheet_target(rnd, dept, area_type="") -> str:
@@ -682,8 +709,13 @@ def sheet_save(request: Request, form=Depends(form_data), user=Depends(need("sco
     if not items:
         flash(request, "ประเภทพื้นที่นี้ไม่มีแบบประเมินในรอบนี้", "err")
         return RedirectResponse(target, 303)
+    from . import fieldwork, learn
+    fieldwork.check_auditor(db, user, rnd, dept.id)
+    s = settings_store.load()
     sheet = _sheet_row(db, rnd, dept, area_type)
     scores, notes = dict(sheet.scores or {}), dict(sheet.notes or {})
+    have_photo = fieldwork.item_photos(db, rnd.id, dept.id)
+    new_photos = {}
     changed = []
     for k in items:
         if f"score_{k['code']}" not in form and (k.get("source") or "photo") != "audit":
@@ -694,6 +726,15 @@ def sheet_save(request: Request, form=Depends(form_data), user=Depends(need("sco
         if new is not None and new <= 2 and len(note) < 3:
             db.rollback()
             flash(request, f"ข้อ {k['code']} ได้ {new}: เขียนสิ่งที่พบเป็นหลักฐาน แบบประเมินกำหนดให้ข้อที่ได้ 1 หรือ 2 ต้องมีงานแก้ไข", "err")
+            return RedirectResponse(target, 303)
+        up = fieldwork.upload_of(form, f"photo_{k['code']}")
+        if up is not None:
+            new_photos[k["code"]] = fieldwork.read_upload(up)
+        if (new is not None and new <= 2 and s.get("sheet_photo_required", True) and k["code"] not in new_photos
+                and not have_photo.get(k["code"])):
+            db.rollback()
+            flash(request, f"ข้อ {k['code']} ได้ {new}: ถ่ายภาพหลักฐานของข้อนี้ (ปุ่ม ถ่ายภาพหลักฐาน ใต้ข้อ) "
+                           "ภาพนี้จะเป็นภาพก่อนแก้ของงานแก้ไข", "err")
             return RedirectResponse(target, 303)
         if scores.get(k["code"]) != new:
             changed.append(f"{k['code']}={new or '-'}")
@@ -711,9 +752,16 @@ def sheet_save(request: Request, form=Depends(form_data), user=Depends(need("sco
             header[key] = (form.get(f"h_{key}") or "").strip()[:120]
     sheet.scores, sheet.notes, sheet.header = scores, notes, header
     sheet.updated_by, sheet.updated_at = user.full_name or user.username, now()
+    for code, raw in new_photos.items():
+        fieldwork.save_item_photo(db, raw, s, user, rnd.id, dept.id, area_type, code, "before")
     db.flush()
-    made = act_mod.create_for_sheet(db, sheet, items, user, settings_store.load()) if settings_store.load().get("auto_actions", True) else 0
-    log(db, user, "save_sheet", f"{rnd.name} / {dept.name} / {area_type}: {', '.join(changed) or 'ไม่มีข้อที่เปลี่ยน'}")
+    made = act_mod.create_for_sheet(db, sheet, items, user, s) if s.get("auto_actions", True) else 0
+    db.flush()
+    fieldwork.link_item_photos(db, rnd.id, dept.id, fieldwork.item_photos(db, rnd.id, dept.id))
+    photos_ = db.query(Photo).filter(Photo.round_id == rnd.id, Photo.department_id == dept.id).all()
+    learn.record_sheet(db, rnd, dept.id, area_type, items, scores, notes, photos_, user)
+    log(db, user, "save_sheet", f"{rnd.name} / {dept.name} / {area_type}: {', '.join(changed) or 'ไม่มีข้อที่เปลี่ยน'}"
+        + (f" ภาพหลักฐาน {len(new_photos)} ภาพ" if new_photos else ""))
     db.commit()
     left = sum(1 for k in items if (k.get("source") or "photo") == "audit" and k["code"] not in scores)
     flash(request, "บันทึกแบบตรวจในพื้นที่แล้ว" + (f" สร้างงานแก้ไข {made} งาน" if made else "")
@@ -770,6 +818,8 @@ def sheet_import(request: Request, form=Depends(form_data), user=Depends(need("s
     if rnd.status != "open" and user.role != "admin":
         flash(request, "รอบนี้ปิดแล้ว นำเข้าแบบตรวจได้เฉพาะผู้ดูแลระบบ", "err")
         return RedirectResponse(target, 303)
+    from . import fieldwork
+    fieldwork.check_auditor(db, user, rnd, dept.id)
     file = form.get("file")
     if file is None or not hasattr(file, "file"):
         flash(request, "เลือกไฟล์ Excel ของแบบตรวจที่กรอกคะแนนแล้ว", "err")
@@ -948,12 +998,15 @@ def photo_appeal(pid: int, request: Request, note: str = Form(""), user=Depends(
 
 @router.get("/photos/{pid}/image")
 def photo_image(pid: int, user=Depends(current_user), db=Depends(get_db)):
+    from . import blobstore
     p = get_photo(db, pid, user)
-    blob = db.get(PhotoImage, p.id) if p.has_image else None
-    blob = blob or db.get(PhotoThumb, p.id)
-    if blob is None:
+    data = blobstore.photo_image(db, p)
+    if data is None:
+        thumb = db.get(PhotoThumb, p.id)
+        data = thumb.data if thumb is not None else None
+    if data is None:
         raise HTTPException(404, "ไม่พบไฟล์ภาพ")
-    return _image_response(blob.data)
+    return _image_response(data)
 
 
 @router.get("/photos/{pid}/thumb")
@@ -971,7 +1024,8 @@ def photo_delete(pid: int, request: Request, user=Depends(current_user), db=Depe
     rnd = db.get(Round, p.round_id)
     if not can_delete(user, p, rnd):
         raise HTTPException(403, "ลบได้เฉพาะภาพที่คุณส่งเอง และรอบการตรวจยังเปิดอยู่")
-    db.query(PhotoImage).filter(PhotoImage.photo_id == p.id).delete()
+    from . import blobstore
+    blobstore.drop_photo_images(db, [p])
     db.query(PhotoThumb).filter(PhotoThumb.photo_id == p.id).delete()
     db.query(Photo).filter(Photo.after_of == p.id).update({"after_of": None})
     db.query(Action).filter(Action.photo_id == p.id).update({"photo_id": None})

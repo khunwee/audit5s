@@ -24,8 +24,10 @@
     <a href="/photos" class="{{ 'on' if path.startswith('/photos') }}">ผลคะแนน</a>
     <a href="/ranking" class="{{ 'on' if path.startswith('/ranking') or path.startswith('/rounds') or path.startswith('/trend') or path.startswith('/dashboard') }}">อันดับ</a>
     <a href="/actions" class="{{ 'on' if path.startswith('/actions') }}">งานแก้ไข</a>
+    <a href="/redtags" class="{{ 'on' if path.startswith('/redtags') }}">Red Tag</a>
     {% if can(user, 'score') %}<a href="/verify" class="{{ 'on' if path.startswith('/verify') }}">ยืนยันผล</a>
-    <a href="/sheet" class="{{ 'on' if path.startswith('/sheet') }}">แบบตรวจ</a>{% endif %}
+    <a href="/sheet" class="{{ 'on' if path.startswith('/sheet') or path.startswith('/assign') }}">แบบตรวจ</a>{% else %}
+    <a href="/self" class="{{ 'on' if path.startswith('/self') }}">ประเมินตัวเอง</a>{% endif %}
     {% if manages(user) %}<a href="/admin" class="{{ 'on' if path.startswith('/admin') }}">จัดการ{% if storage_level in ('warn', 'full') %} (พื้นที่ใกล้เต็ม){% endif %}</a>{% endif %}
   </nav>
   <a class="lang-switch" href="/lang/{{ 'th' if lang == 'en' else 'en' }}?next={{ path|urlencode }}" title="{{ 'เปลี่ยนเป็นภาษาไทย' if lang == 'en' else 'Switch to English' }}">{{ 'ไทย' if lang == 'en' else 'EN' }}</a>
@@ -35,6 +37,11 @@
       <p>{{ ROLES[user.role] }}{% if user.department %}, {{ user.department.name }}{% endif %}</p>
       {% if can(user, 'score') %}<a href="/verify">ยืนยันผล</a>{% endif %}
       <a href="/sheet">แบบตรวจในพื้นที่ (4 ระดับ)</a>
+      <a href="/self">ประเมินตัวเองของแผนก</a>
+      {% if can(user, 'score') or can(user, 'rounds') %}<a href="/assign">ตารางกรรมการตรวจไขว้</a>{% endif %}
+      <a href="/redtags">ทะเบียน Red Tag</a>
+      <a href="/insights">Dashboard เชิงลึก</a>
+      {% if can(user, 'export') %}<a href="/reports">รายงานประจำเดือน</a>{% endif %}
       {% if manages(user) %}<a href="/admin">จัดการระบบ</a>{% endif %}
       <a href="/account/password">เปลี่ยนรหัสผ่าน</a>
       <form method="post" action="/logout"><button type="submit">ออกจากระบบ</button></form>
@@ -55,6 +62,7 @@
   <a href="/ranking" class="{{ 'on' if path.startswith('/ranking') or path.startswith('/rounds') or path.startswith('/trend') or path.startswith('/dashboard') }}">อันดับ</a>
 </nav>
 {% endif %}
+<div id="outbox" class="outbox" hidden role="status"></div>
 <script src="/static/app.js?v={{ APP_VERSION }}"></script>
 {% block scripts %}{% endblock %}
 </body>

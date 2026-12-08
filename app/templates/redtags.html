@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Red Tag (สะสาง){% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>ทะเบียน Red Tag (สะสาง)</h1><p>ของที่ไม่จำเป็นในพื้นที่ ติดป้ายแดง ถ่ายภาพ แล้วติดตามจนตัดสินว่าจะทิ้ง ย้าย ขาย หรือเก็บ</p></div>
+  <div class="actions no-print"><a class="btn primary" href="/redtags/new{{ '?dept=' ~ dept if dept }}">+ ติด Red Tag</a>
+  {% if can(user, 'export') %}<a class="btn small" href="/redtags.csv">ส่งออก (.csv)</a>{% endif %}</div></div>
+<div class="tiles" style="margin-bottom:16px">
+  <a class="tile ink" href="?dept={{ dept }}&status=open" style="text-decoration:none;color:inherit"><b>{{ counts.open }}</b><span>รอตัดสิน</span></a>
+  <a class="tile low" href="?dept={{ dept }}&status=overdue" style="text-decoration:none;color:inherit"><b>{{ counts.overdue }}</b><span>เลยกำหนดตัดสิน</span></a>
+  <a class="tile mid" href="?dept={{ dept }}&status=decided" style="text-decoration:none;color:inherit"><b>{{ counts.decided }}</b><span>รอดำเนินการ</span></a>
+  <a class="tile good" href="?dept={{ dept }}&status=closed" style="text-decoration:none;color:inherit"><b>{{ counts.closed }}</b><span>เสร็จแล้ว</span></a>
+</div>
+<form method="get" class="filters no-print" data-autosubmit>
+  <label class="field"><span>แผนก</span><select name="dept">{% if depts|length != 1 %}<option value="0">ทุกแผนก</option>{% endif %}{% for d in depts %}<option value="{{ d.id }}"{{ ' selected' if d.id == dept }}>{{ d.name }}</option>{% endfor %}</select></label>
+  <label class="field"><span>สถานะ</span><select name="status">
+    {% for k, v in TAG_STATUS.items() %}<option value="{{ k }}"{{ ' selected' if status == k }}>{{ v }}</option>{% endfor %}
+    <option value="overdue"{{ ' selected' if status == 'overdue' }}>เลยกำหนดตัดสิน</option>
+    <option value="all"{{ ' selected' if status == 'all' }}>ทั้งหมด</option></select></label>
+</form>
+{% if not items %}<div class="empty"><h2>ไม่มี Red Tag ตามเงื่อนไขนี้</h2><p>กด ติด Red Tag เมื่อพบของที่ไม่จำเป็นในพื้นที่</p></div>
+{% else %}
+<section class="panel"><div class="table-wrap"><table>
+  <tr><th>เลขที่</th><th>ของ</th><th>แผนก / พื้นที่</th><th class="r">จำนวน</th><th>กำหนดตัดสิน</th><th>สถานะ</th></tr>
+  {% for t in items %}{% set late = t.status == 'open' and t.due_date and t.due_date < today %}
+  <tr><td><a href="/redtags/{{ t.id }}"><b>{{ t.tag_no }}</b></a></td><td>{{ t.item_name }}<br><span class="muted">{{ t.reason }}{{ ', ' ~ t.category if t.category }}</span></td>
+    <td>{{ t.department.name }}<br><span class="muted">{{ t.area_name or '-' }}</span></td><td class="r">{{ t.qty|num }} {{ t.unit }}</td>
+    <td>{{ t.due_date|d }}</td>
+    <td>{% if t.status == 'closed' %}<span class="chip chip-done">{{ DECISIONS.get(t.decision, 'เสร็จ') }}</span>{% elif t.status == 'decided' %}<span class="chip chip-pending">{{ DECISIONS.get(t.decision, '') }}</span>{% elif late %}<span class="chip chip-error">เลยกำหนด {{ (today - t.due_date).days }} วัน</span>{% else %}<span class="chip chip-plain">รอตัดสิน</span>{% endif %}</td></tr>
+  {% endfor %}
+</table></div></section>
+{% endif %}
+{% endblock %}

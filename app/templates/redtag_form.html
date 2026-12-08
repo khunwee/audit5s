@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}{{ 'แก้ไข ' ~ t.tag_no if t else 'ติด Red Tag' }}{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>{{ 'แก้ไข ' ~ t.tag_no if t else 'ติด Red Tag' }}</h1><p>บันทึกของที่ไม่จำเป็น ถ่ายภาพ แล้วนำไปพักที่พื้นที่ Red Tag ตามระยะที่กำหนด</p></div></div>
+<section class="panel">
+<form method="post" action="/redtags/save" enctype="multipart/form-data" data-offline="Red Tag">
+  {% if t %}<input type="hidden" name="id" value="{{ t.id }}">{% endif %}
+  <div class="grid-2">
+    <label class="field"><span>แผนก</span><select name="department_id" required{{ ' disabled' if t }}>{% if not dept %}<option value="">เลือกแผนก</option>{% endif %}{% for d in depts %}<option value="{{ d.id }}"{{ ' selected' if d.id == dept }}>{{ d.name }}</option>{% endfor %}</select></label>
+    <label class="field"><span>พื้นที่ / จุดที่พบ</span><input type="text" name="area_name" maxlength="160" value="{{ area }}" placeholder="เช่น ชั้นวาง B2 ข้างเครื่องปั๊ม 3"></label>
+  </div>
+  <label class="field"><span>ของที่ติด Red Tag</span><input type="text" name="item_name" maxlength="200" required value="{{ t.item_name if t else '' }}" placeholder="เช่น พาเลทไม้ชำรุด, แม่พิมพ์รุ่นเก่า"></label>
+  <div class="grid-3">
+    <label class="field"><span>จำนวน</span><input type="number" name="qty" min="0" step="any" value="{{ (t.qty|num) if t else 1 }}"></label>
+    <label class="field"><span>หน่วย</span><input type="text" name="unit" maxlength="30" value="{{ t.unit if t else 'ชิ้น' }}"></label>
+    <label class="field"><span>มูลค่าโดยประมาณ (บาท) <em>ไม่บังคับ</em></span><input type="number" name="value" min="0" step="any" value="{{ t.value|num if t and t.value is not none else '' }}"></label>
+  </div>
+  <div class="grid-3">
+    <label class="field"><span>ประเภท</span><select name="category"><option value="">-</option>{% for c in categories %}<option{{ ' selected' if t and t.category == c }}>{{ c }}</option>{% endfor %}</select></label>
+    <label class="field"><span>เหตุผล</span><select name="reason">{% for r in reasons %}<option{{ ' selected' if t and t.reason == r }}>{{ r }}</option>{% endfor %}</select></label>
+    <label class="field"><span>ต้องตัดสินภายใน</span><input type="date" name="due_date" value="{{ due }}"></label>
+  </div>
+  <label class="field"><span>ข้อ S1 ของแบบประเมินที่เกี่ยวข้อง <em>ไม่บังคับ</em></span><select name="check_code"><option value="">-</option>
+    {% for k in s1 %}<option value="{{ k.code }}"{{ ' selected' if code == k.code }}>{{ k.code }} {{ k.text[:70] }}</option>{% endfor %}</select></label>
+  <label class="field"><span>รายละเอียดเพิ่มเติม</span><input type="text" name="note" maxlength="1000" value="{{ t.note if t else '' }}"></label>
+  <label class="field"><span>ภาพของ{{ ' (ถ่ายใหม่เพื่อแทนภาพเดิม)' if t and t.photo_id else '' }}</span><input type="file" name="photo" accept="image/*" capture="environment"></label>
+  <div class="actions"><button class="btn primary">บันทึก Red Tag</button><a class="btn quiet" href="{{ '/redtags/' ~ t.id if t else '/redtags' }}">ยกเลิก</a></div>
+</form>
+</section>
+{% endblock %}

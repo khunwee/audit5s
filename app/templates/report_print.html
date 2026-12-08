@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="th"><head><meta charset="utf-8"><title>รายงาน 5ส {{ d.label }}</title>
+<link rel="stylesheet" href="/static/app.css?v={{ APP_VERSION }}">
+<style>
+  body { background: #fff; } .rp { max-width: 980px; margin: 0 auto; padding: 24px; }
+  .rp h1 { margin: 0 0 4px; } .rp h2 { margin: 26px 0 8px; border-bottom: 2px solid #E5E7EB; padding-bottom: 4px; }
+  .rp table { width: 100%; } .kpi { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 12px 0; }
+  .kpi div { background: #F3F4F6; border-radius: 10px; padding: 12px; } .kpi b { display: block; font-size: 26px; color: #2563EB; }
+  .page-break { break-before: page; } @media print { .no-print { display: none; } .rp { padding: 0; } }
+</style></head>
+<body><div class="rp">
+<p class="no-print"><button class="btn primary" onclick="window.print()">พิมพ์ / บันทึกเป็น PDF</button> <a class="btn quiet" href="/reports">กลับ</a></p>
+<h1>รายงานผลการตรวจ 5ส ประจำเดือน {{ d.label }}</h1>
+<p class="muted">{{ d.org }}{% if d.round %} · รอบ {{ d.round.name }}{% if d.prev %} (เทียบกับ {{ d.prev.name }}){% endif %}{% endif %} · สร้างเมื่อ {{ d.made_at|dt }}</p>
+{% if not d.round %}<p>ยังไม่มีรอบการตรวจในเดือนนี้</p>{% else %}
+<div class="kpi">
+  <div>คะแนนเฉลี่ยทั้งโรงงาน<b>{{ d.factory_avg|num if d.factory_avg is not none else '-' }}%</b></div>
+  <div>อัตราปิดงานแก้ไข<b>{{ d.actions.total.rate|num if d.actions.total.rate is not none else '-' }}%</b></div>
+  <div>งานเลยกำหนด<b>{{ d.overdue|length }}</b></div>
+</div>
+{% if d.improved %}<p><b>แผนกที่ดีขึ้นที่สุด:</b> {% for x in d.improved %}{{ x.dept }} (+{{ x.delta|num }}){{ ', ' if not loop.last }}{% endfor %}</p>{% endif %}
+{% if d.declined %}<p><b>คะแนนลดลง:</b> {% for x in d.declined %}{{ x.dept }} ({{ x.delta|num }}){{ ', ' if not loop.last }}{% endfor %}</p>{% endif %}
+<h2>อันดับแผนก</h2>
+{{ svgs.rank|safe }}
+<table><tr><th>อันดับ</th><th>แผนก</th><th class="r">คะแนน</th><th>ผล</th><th class="r">เทียบรอบก่อน</th></tr>
+{% for x in d.ranked %}<tr><td>{{ x.rank }}</td><td>{{ x.dept }}</td><td class="r">{{ x.avg|num }}%</td><td>{{ x.status or '-' }}</td><td class="r">{{ '%+.1f'|format(x.delta) if x.delta is not none else '-' }}</td></tr>{% endfor %}
+{% for x in d.unranked %}<tr class="muted"><td>-</td><td>{{ x.dept }} (ยังไม่จัดอันดับ)</td><td class="r">{{ x.avg|num if x.avg is not none else '-' }}</td><td></td><td></td></tr>{% endfor %}
+</table>
+{% if d.trend.rounds|length > 1 %}<h2 class="page-break">แนวโน้มคะแนน</h2>{{ svgs.trend|safe }}{% endif %}
+<h2>ข้อที่ได้คะแนนต่ำบ่อยที่สุด (Pareto)</h2>
+{% if d.pareto['items'] %}{{ svgs.pareto|safe }}
+<table><tr><th>ข้อ</th><th>หัวข้อ</th><th class="r">ครั้ง</th><th class="r">สะสม</th></tr>
+{% for e in d.pareto['items'] %}<tr><td>{{ e.code }}</td><td>{{ e.text }}</td><td class="r">{{ e.count }}</td><td class="r">{{ e.cum|num }}%</td></tr>{% endfor %}</table>
+{% else %}<p class="muted">ไม่มีข้อที่ได้คะแนนต่ำ</p>{% endif %}
+<h2 class="page-break">งานแก้ไขที่เลยกำหนด</h2>
+{% if d.overdue %}<table><tr><th>แผนก</th><th>งาน</th><th>ผู้รับผิดชอบ</th><th>กำหนด</th><th class="r">เลยมา</th></tr>
+{% for x in d.overdue %}<tr><td>{{ x.dept }}</td><td>{{ x.title }}</td><td>{{ x.pic }}</td><td>{{ x.due }}</td><td class="r">{{ x.days }} วัน</td></tr>{% endfor %}</table>
+{% else %}<p>ไม่มีงานที่เลยกำหนด</p>{% endif %}
+<h2>Red Tag ในเดือนนี้</h2>
+<p>{{ d.redtags.total }} รายการ: รอตัดสิน {{ d.redtags.open }} (เลยกำหนด {{ d.redtags.overdue }}), รอดำเนินการ {{ d.redtags.decided }}, เสร็จ {{ d.redtags.closed }}
+{% if d.redtags.by_decision %} · ผลการตัดสิน: {% for k, v in d.redtags.by_decision.items() %}{{ DECISIONS.get(k, k) }} {{ v }}{{ ', ' if not loop.last }}{% endfor %}{% endif %}</p>
+{% if d.gaps %}<h2>ประเมินตัวเองเทียบผลกรรมการ</h2>
+<table><tr><th>แผนก</th><th class="r">ตัวเอง</th><th class="r">กรรมการ</th><th class="r">ต่าง</th><th class="r">ข้อที่ต่างมาก</th></tr>
+{% for g in d.gaps %}<tr><td>{{ g.dept.name }}</td><td class="r">{{ g.self_pct|num }}%</td><td class="r">{{ g.committee_pct|num }}%</td><td class="r">{{ '%+.1f'|format(g.gap) }}</td><td class="r">{{ g.big }}</td></tr>{% endfor %}</table>{% endif %}
+{% endif %}
+</div></body></html>

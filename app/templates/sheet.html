@@ -1,12 +1,19 @@
 {% extends "base.html" %}
 {% import "_macros.html" as m %}
+
 {% block title %}แบบตรวจในพื้นที่{% endblock %}
 {% block content %}
+{% macro photo_field(it) -%}
+<label class="field photo-pick no-print"><span>ถ่ายภาพหลักฐาน{% if sheet_photo_required %} <em>บังคับเมื่อได้ 1 หรือ 2{% if item_photos and item_photos.get(it.code) %} (มีภาพแล้ว {{ item_photos[it.code]|length }} ภาพ){% endif %}</em>{% endif %}</span>
+  <input type="file" name="photo_{{ it.code }}" accept="image/*" capture="environment"></label>
+{%- endmacro %}
 <div class="page-head">
   <div><h1>แบบตรวจในพื้นที่</h1><p>คะแนนตามแบบประเมินของโรงงาน: 15 ข้อ ข้อละ 1 ถึง 4 คะแนนรวม = คะแนนที่ได้ ÷ คะแนนเต็ม × 100</p></div>
   {% if rnd and dept and fs %}<div class="actions no-print">
     <a class="btn small" href="/sheet/export.xlsx?round={{ rnd.id }}&dept={{ dept.id }}">ดาวน์โหลด Excel</a>
     <a class="btn small quiet" href="/actions/plan?round={{ rnd.id }}&dept={{ dept.id }}">Action Plan</a>
+    <a class="btn small quiet" href="/self/compare?round={{ rnd.id }}&dept={{ dept.id }}">เทียบกับผลประเมินตัวเอง</a>
+    <a class="btn small quiet" href="/redtags?dept={{ dept.id }}">Red Tag</a>
     <button class="btn small quiet" type="button" onclick="window.print()">พิมพ์</button></div>{% endif %}
 </div>
 {% if not rounds %}
@@ -36,6 +43,9 @@
     </table></div>
     {% endif %}
     {% if fs.sheet_missing %}<p class="note" style="margin-top:12px">ยังมี {{ fs.sheet_missing }} ข้อที่กรรมการยังไม่ให้คะแนน คะแนนตอนนี้คิดจากข้อที่มีผลแล้วเท่านั้น{% if settings.require_sheet %} และแผนกจะยังไม่ถูกจัดอันดับจนกว่าจะครบ{% endif %}</p>{% endif %}
+    {% if auditors %}<p class="muted" style="margin-top:8px">กรรมการที่ได้รับมอบหมาย: {% for a in auditors %}{{ (users[a.user_id].full_name or users[a.user_id].username) if users.get(a.user_id) else '-' }}{{ ', ' if not loop.last }}{% endfor %} <a href="/assign?round={{ rnd.id }}">ดูตารางตรวจไขว้</a></p>{% endif %}
+    {% if not_assigned %}<p class="note red">{{ not_assigned }}</p>{% endif %}
+    {% if redtag and (redtag.open or redtag.decided or redtag.closed) %}<p class="muted">Red Tag ของแผนก: รอตัดสิน {{ redtag.open }}, รอดำเนินการ {{ redtag.decided }}, เสร็จแล้ว {{ redtag.closed }} (ติดในรอบนี้ {{ redtag.round }}) ใช้ประกอบการให้คะแนนหมวดสะสาง (S1)</p>{% endif %}
     <p class="muted" style="margin-top:8px">เกณฑ์สถานะรวม: {{ fs.bands }}. ข้อที่ได้ 1 หรือ 2 ต้องมีงานแก้ไขพร้อมภาพก่อน-หลัง สาเหตุ (5 Why) การแก้ไขถาวร ผู้รับผิดชอบ และกำหนดเสร็จ</p>
   </section>
 
@@ -57,7 +67,8 @@
 
   {% for sh in fs.sheets %}
   {% set hd = (sh.sheet.header if sh.sheet and sh.sheet.header else {}) %}
-  <section class="panel" id="sheet-{{ loop.index }}">
+  {% set self_sc = self_scores.get(sh.area_type, {}) if self_scores else {} %}
+  <section class="panel" id="{{ 'focus' if request.query_params.get('focus') == sh.area_type else 'sheet-' ~ loop.index }}">
     <div class="area-head" style="margin-top:0"><h2>{{ sh.area_type }}</h2>
       <span class="muted">{{ sh.got|num }} / {{ sh.max|num }}{% if sh.pct is not none %} ({{ sh.pct|num }}%){% endif %}{% if sh.sheet %}, บันทึกล่าสุด {{ sh.sheet.updated_by }} {{ sh.sheet.updated_at|dt }}{% endif %}</span></div>
     {% if sh.meta and sh.meta.title %}<p class="muted" style="margin:0 0 8px">{{ sh.meta.title }}</p>{% endif %}
@@ -75,7 +86,7 @@
     </table></div>
     <p class="muted" style="margin:6px 0 12px">เกณฑ์สถานะของแบบนี้: {{ sh.bands }}{% if not sh.done %} (ร้อยละตอนนี้คิดจากข้อที่มีผลแล้ว){% endif %}</p>
 
-    <form method="post" action="/sheet/save">
+    <form method="post" action="/sheet/save" enctype="multipart/form-data" data-offline="แบบตรวจ {{ dept.name }} / {{ sh.area_type }}">
       <input type="hidden" name="round_id" value="{{ rnd.id }}"><input type="hidden" name="dept_id" value="{{ dept.id }}"><input type="hidden" name="area_type" value="{{ sh.area_type }}">
       {% if editable %}
       <div class="grid-3 no-print">
@@ -94,6 +105,9 @@
         <tr>
           <td><b>{{ it.code }}</b></td>
           <td>{{ it.text }}
+            {% if self_sc.get(it.code) %}<span class="chip chip-plain" title="ผลประเมินตัวเองของแผนก">แผนกประเมินตัวเอง {{ self_sc[it.code] }}</span>{% endif %}
+            {% if it.crit == 'S1' %}<a class="chip chip-plain no-print" href="/redtags/new?dept={{ dept.id }}&area={{ sh.area_type|urlencode }}&code={{ it.code|urlencode }}">+ ติด Red Tag</a>{% endif %}
+            {% if item_photos and item_photos.get(it.code) %}<span class="item-thumbs">{% for ip in item_photos[it.code][:3] %}<a href="/items/{{ ip.id }}/image" target="_blank"><img src="/items/{{ ip.id }}/thumb" alt="ภาพหลักฐาน {{ it.code }}" loading="lazy"></a>{% endfor %}</span>{% endif %}
             {% if it.source == 'audit' %}
               {% if editable %}
               <div class="levels-pick">
@@ -104,6 +118,7 @@
                 <label class="lv-opt"><input type="radio" name="score_{{ it.code }}" value=""{{ ' checked' if it.value is none }}><span class="muted">ยังไม่ประเมิน</span></label>
               </div>
               <label class="field" style="margin-top:6px"><span>สิ่งที่พบ / หลักฐาน <em>บังคับเมื่อได้ 1 หรือ 2</em></span><input type="text" name="note_{{ it.code }}" value="{{ it.note }}" maxlength="600"></label>
+              {{ photo_field(it) }}
               {% else %}
                 {% if it.value is not none %}<br><span class="muted">ระดับ {{ it.value|int }}: {{ it.levels[it.value|int - 1] }}</span>{% endif %}
                 {% if it.note %}<br><span class="muted">สิ่งที่พบ: {{ it.note }}</span>{% endif %}
@@ -121,6 +136,7 @@
                   <label class="lv-opt"><input type="radio" name="score_{{ it.code }}" value=""{{ ' checked' if it.by != 'committee' }}><span class="muted">ใช้ค่าจาก AI</span></label>
                 </div>
                 <label class="field" style="margin-top:6px"><span>สิ่งที่พบ <em>บังคับเมื่อได้ 1 หรือ 2</em></span><input type="text" name="note_{{ it.code }}" value="{{ it.note }}" maxlength="600"></label>
+                {{ photo_field(it) }}
               </details>
               {% elif it.note %}<br><span class="muted">สิ่งที่พบ: {{ it.note }}</span>{% endif %}
             {% endif %}

@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}เทียบผลประเมินตัวเองกับกรรมการ{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>ประเมินตัวเอง เทียบกับผลกรรมการ</h1><p>{{ dept.name }}, {{ rnd.name }} ข้อที่ต่างกันตั้งแต่ {{ gap }} ระดับเป็นข้อที่ควรคุยกันเพื่อปรับมาตรฐานให้ตรงกัน (ผลกรรมการ = คะแนนของกรรมการ หรือค่าเฉลี่ยของ AI ในข้อจากภาพ)</p></div>
+  <div class="actions no-print"><a class="btn small quiet" href="/self?round={{ rnd.id }}&dept={{ dept.id }}">หน้าประเมินตัวเอง</a><a class="btn small quiet" href="/sheet?round={{ rnd.id }}&dept={{ dept.id }}">แบบตรวจของกรรมการ</a><button class="btn small quiet" type="button" onclick="window.print()">พิมพ์</button></div></div>
+{% for f in forms %}
+<section class="panel" style="margin-bottom:14px">
+  <h2 style="margin-top:0">{{ f.area_type }}</h2>
+  {% if not f.locked %}<p class="note">แผนกยังไม่ได้ส่งผลประเมินตัวเองของแบบนี้{{ ' (มีร่าง ' ~ f.filled ~ ' ข้อ)' if f.filled }}</p>{% endif %}
+  {% if f.n %}
+  <div class="tiles" style="margin-bottom:10px">
+    <div class="tile ink"><b>{{ f.self_pct|num }}%</b><span>ประเมินตัวเอง</span></div>
+    <div class="tile ink"><b>{{ f.committee_pct|num }}%</b><span>ผลกรรมการ</span></div>
+    <div class="tile {{ 'low' if f.big else 'good' }}"><b>{{ f.big }}</b><span>ข้อที่ต่างกันมาก</span></div>
+  </div>
+  {% endif %}
+  <div class="table-wrap"><table>
+    <tr><th>ข้อ</th><th>หัวข้อตรวจ</th><th class="r">ตัวเอง</th><th class="r">กรรมการ</th><th class="r">ต่าง</th></tr>
+    {% for r in f.rows|sort(attribute='rank') %}
+    <tr class="{{ 'gap-big' if r.flag == 'big' else 'gap-small' if r.flag == 'small' else '' }}">
+      <td><b>{{ r.it.code }}</b></td><td>{{ r.it.text }}{% if r.note %}<br><span class="muted">แผนก: {{ r.note }}</span>{% endif %}{% if r.it.note %}<br><span class="muted">กรรมการ: {{ r.it.note }}</span>{% endif %}</td>
+      <td class="r">{{ r.self or '-' }}</td><td class="r">{{ r.it.value|num if r.it.value is not none else '-' }}</td>
+      <td class="r">{% if r.diff is not none %}<b>{{ '%+.1f'|format(r.diff) }}</b>{% else %}-{% endif %}</td></tr>
+    {% endfor %}
+  </table></div>
+</section>
+{% else %}<div class="empty"><h2>แผนกนี้ยังไม่มีแบบประเมินในรอบนี้</h2></div>
+{% endfor %}
+{% endblock %}

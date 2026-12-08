@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}AI เรียนจากกรรมการ{% endblock %}
+{% block content %}
+{% include "admin/_nav.html" %}
+<div class="page-head"><div><h1>AI เรียนจากกรรมการ</h1>
+  <p>ทุกครั้งที่กรรมการให้คะแนนข้อหนึ่งต่างจาก AI (ปรับผลรายภาพ หรือให้คะแนนทับในแบบตรวจ) ระบบเก็บภาพนั้นเป็นตัวอย่างอ้างอิงและไม่ลบภาพตามนโยบาย
+  ก่อนวิเคราะห์ภาพใหม่ ระบบสรุปตัวอย่างของข้อนั้นเป็นข้อสังเกต (เช่น กรรมการมักให้ต่ำกว่า AI 1 ระดับ พร้อมเหตุผลของกรรมการ) ส่งไปพร้อมคำสั่งของ AI
+  วิธีนี้ไม่ได้ฝึกโมเดลใหม่ จึงใช้ได้กับ AI ฟรีทุกเจ้า และหยุดใช้ตัวอย่างที่ไม่เหมาะสมได้ทันที</p></div></div>
+<div class="tiles" style="margin-bottom:14px">
+  <div class="tile ink"><b>{{ st.active }}</b><span>ตัวอย่างที่ใช้อยู่</span></div>
+  <div class="tile ink"><b>{{ st['items']|length }}</b><span>ข้อที่มีตัวอย่าง</span></div>
+  <div class="tile {{ 'good' if settings.ai_learn else 'low' }}"><b>{{ 'เปิด' if settings.ai_learn else 'ปิด' }}</b><span>ส่งข้อสังเกตให้ AI</span></div>
+</div>
+{% if user.role == 'admin' %}
+<section class="panel" style="margin-bottom:14px">
+  <form method="post" action="/admin/learn/settings" class="filters" style="align-items:flex-end">
+    <label class="check"><input type="checkbox" name="ai_learn" value="1"{{ ' checked' if settings.ai_learn }}> ส่งข้อสังเกตจากตัวอย่างให้ AI ใช้ประกอบการประเมิน</label>
+    <label class="field" style="max-width:240px"><span>เริ่มใช้เมื่อข้อหนึ่งมีตัวอย่างอย่างน้อย</span><input type="number" name="ai_learn_min" min="1" max="20" value="{{ settings.ai_learn_min }}"></label>
+    <button class="btn">บันทึก</button>
+  </form>
+</section>
+{% endif %}
+<section class="panel" style="margin-bottom:14px">
+  <h2 style="margin-top:0">อัตราที่กรรมการต้องแก้ผลของ AI รายรอบ</h2>
+  <p class="muted">ร้อยละของข้อ 4 ระดับในภาพที่ยืนยันแล้วซึ่งกรรมการเปลี่ยนระดับ ค่านี้ลดลง = AI ให้ผลใกล้กรรมการมากขึ้น</p>
+  {% if st.trend|length > 1 %}{{ trend_svg|safe }}{% endif %}
+  <div class="table-wrap"><table><tr><th>รอบ</th><th class="r">ข้อที่ยืนยันแล้ว</th><th class="r">กรรมการแก้</th><th class="r">ร้อยละ</th></tr>
+    {% for x in st.trend %}<tr><td>{{ x.round.name }}</td><td class="r">{{ x.n }}</td><td class="r">{{ x.changed }}</td><td class="r">{{ x.pct|num if x.pct is not none else '-' }}{{ '%' if x.pct is not none }}</td></tr>{% endfor %}</table></div>
+</section>
+{% if previews %}
+<section class="panel" style="margin-bottom:14px">
+  <h2 style="margin-top:0">ข้อสังเกตที่ส่งให้ AI ตอนนี้</h2>
+  {% for t, txt in previews %}<details class="edit"><summary><b>{{ t }}</b></summary><pre class="prompt-preview">{{ txt }}</pre></details>{% endfor %}
+</section>
+{% endif %}
+<section class="panel">
+  <h2 style="margin-top:0">ตัวอย่างรายข้อ</h2>
+  {% if not st['items'] %}<p class="muted">ยังไม่มีตัวอย่าง ตัวอย่างเกิดเมื่อกรรมการปรับผลรายข้อของภาพ หรือให้คะแนนข้อจากภาพเองในแบบตรวจต่างจาก AI ตั้งแต่ 1 ระดับ</p>{% endif %}
+  {% for x in st['items'] %}
+  <details class="edit">
+    <summary><span><b>{{ x.code }}</b> <span class="muted">{{ x.area_type }}</span></span>
+      <span class="muted">ใช้ {{ x.active }} / {{ x.n }} ตัวอย่าง{% if x.bias is not none %}, กรรมการ{{ 'ต่ำ' if x.bias < 0 else 'สูง' }}กว่า AI เฉลี่ย {{ x.bias|abs|num }} ระดับ{% endif %}</span></summary>
+    <div class="inner"><div class="table-wrap"><table>
+      <tr><th>ภาพ</th><th class="r">AI</th><th class="r">กรรมการ</th><th>เหตุผล</th><th>ที่มา</th><th></th></tr>
+      {% for e in x['items'] %}<tr class="{{ '' if e.active else 'muted' }}">
+        <td>{% if e.photo_id and photos.get(e.photo_id) %}<a href="/photos/{{ e.photo_id }}"><img class="plan-thumb" src="/photos/{{ e.photo_id }}/thumb" alt="ภาพ {{ e.photo_id }}" loading="lazy"></a>{% else %}-{% endif %}</td>
+        <td class="r">{{ e.ai_value|num }}</td><td class="r"><b>{{ e.human_value|num }}</b></td><td>{{ e.note or '-' }}</td>
+        <td class="muted">{{ 'ปรับผลรายภาพ' if e.source == 'photo' else 'แบบตรวจ' }}<br>{{ e.created_by }} {{ e.created_at|dt }}</td>
+        <td><form method="post" action="/admin/learn/{{ e.id }}/toggle"><button class="btn small quiet">{{ 'หยุดใช้' if e.active else 'ใช้' }}</button></form></td></tr>{% endfor %}
+    </table></div></div>
+  </details>
+  {% endfor %}
+</section>
+{% endblock %}

@@ -167,7 +167,8 @@ def _claim(db):
 
 def _load(db, photo: Photo) -> Job:
     job = Job(photo)
-    blob = db.get(PhotoImage, photo.id)
+    from . import blobstore
+    blob = blobstore.photo_image(db, photo)
     rnd = db.get(Round, photo.round_id)
     if blob is None:
         job.fatal = "ภาพเต็มถูกลบไปแล้ว จึงวิเคราะห์ใหม่ไม่ได้"
@@ -175,13 +176,18 @@ def _load(db, photo: Photo) -> Job:
     if rnd is None:
         job.fatal = "ไม่พบรอบการตรวจของภาพนี้"
         return job
-    job.image = bytes(blob.data)
+    job.image = bytes(blob)
     job.mode = rnd.mode or "level"
     job.rubric, job.checklist = list(rnd.rubric or []), list(rnd.checklist or [])
     job.meta = dict(area_type=photo.area_type, area_name=photo.area_name, note=photo.note)
     if photo.area_id:
         area = db.get(AuditArea, photo.area_id)
         job.meta["standard"] = area.standard if area is not None else ""
+    try:                                     # รุ่น 1.11: ข้อสังเกตจากตัวอย่างที่กรรมการเคยปรับผลของ AI
+        from . import learn
+        job.meta["calibration"] = learn.calibration(db, job.checklist, photo.area_type)
+    except Exception:                        # noqa: BLE001 - ไม่ให้ส่วนเสริมทำให้การวิเคราะห์ล้ม
+        job.meta["calibration"] = ""
     return job
 
 
