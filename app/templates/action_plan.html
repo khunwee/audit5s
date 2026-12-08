@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}Action Plan{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>5S Finding / Corrective Action Plan</h1><p>ข้อบกพร่องของแผนกในรอบนี้ พร้อมสาเหตุ (5 Why) การแก้ไขถาวร ผู้รับผิดชอบ กำหนดเสร็จ และหลักฐาน ตามแผ่น Action Plan ของแบบตรวจ</p></div>
+  {% if rnd and dept %}<div class="actions no-print">
+    {% if rnd.checklist %}<a class="btn small" href="/sheet/export.xlsx?round={{ rnd.id }}&dept={{ dept.id }}">ดาวน์โหลด Excel</a>{% endif %}
+    <a class="btn small quiet" href="/sheet?round={{ rnd.id }}&dept={{ dept.id }}">แบบตรวจในพื้นที่</a>
+    <button class="btn small quiet" type="button" onclick="window.print()">พิมพ์</button></div>{% endif %}
+</div>
+<form method="get" class="filters no-print" data-autosubmit>
+  <label class="field"><span>รอบการตรวจ</span><select name="round">{% for r in rounds %}<option value="{{ r.id }}"{{ ' selected' if rnd and r.id == rnd.id }}>{{ r.name }}{{ ' (ปิดแล้ว)' if r.status == 'closed' }}</option>{% endfor %}</select></label>
+  <label class="field"><span>แผนก</span><select name="dept"><option value="">เลือกแผนก</option>{% for d in depts %}<option value="{{ d.id }}"{{ ' selected' if dept and d.id == dept.id }}>{{ d.name }}</option>{% endfor %}</select></label>
+</form>
+{% if not dept %}
+  <div class="empty"><h2>เลือกรอบและแผนก</h2><p>ตารางจะแสดงงานแก้ไขทุกข้อของแผนกในรอบนั้น แยกตามแบบประเมิน</p></div>
+{% elif not groups %}
+  <div class="empty"><h2>ไม่มีข้อบกพร่องที่ต้องแก้ไขในรอบนี้</h2><p>งานแก้ไขถูกสร้างเมื่อข้อใดได้ 1 หรือ 2 คะแนน หรือเพิ่มจากแผ่น Action Plan ในไฟล์ Excel ที่นำเข้า</p></div>
+{% else %}
+<div class="stack">
+  {% for area, rows in groups %}
+  <section class="panel">
+    <h2 style="margin-top:0">{{ area }}</h2>
+    <div class="table-wrap"><table class="plan">
+      <tr><th>No.</th><th>Finding / Gap</th><th>5 Why Analysis / Root Cause</th><th>Permanent Action</th><th>PIC</th><th>Due Date</th><th>Evidence / Verify</th></tr>
+      {% for r in rows %}{% set x = r.a %}
+      {% set late = x.status == 'open' and x.due_date and x.due_date < today %}
+      <tr>
+        <td class="c">{{ loop.index }}</td>
+        <td>{% if r.photo %}<a href="/photos/{{ r.photo.id }}"><img class="plan-thumb" src="/photos/{{ r.photo.id }}/thumb" alt="ภาพที่พบ" loading="lazy"></a><br>{% endif %}
+          <b>{{ x.title }}</b>{% if x.check_code %} <span class="muted">({{ x.check_code }})</span>{% endif %}
+          {% if x.detail %}<br><span class="muted" style="white-space:pre-line">{{ x.detail|truncate(220) }}</span>{% endif %}</td>
+        <td>{% if x.whys %}<ol class="whys">{% for w in x.whys %}{% if w %}<li>{{ w }}</li>{% endif %}{% endfor %}</ol>{% endif %}
+          {% if x.root_cause %}<b>สาเหตุ:</b> {{ x.root_cause }}{% elif not x.whys %}<span class="muted">ยังไม่ระบุ</span>{% endif %}</td>
+        <td>{{ x.fix_plan or '' }}{% if not x.fix_plan %}<span class="muted">ยังไม่ระบุ</span>{% endif %}</td>
+        <td>{{ x.pic or '-' }}</td>
+        <td>{{ x.due_date|d }}{% if late %}<br><span class="chip chip-error">เกิน {{ (today - x.due_date).days }} วัน</span>{% endif %}</td>
+        <td>{% if x.status == 'done' %}<span class="chip chip-done">ปิดแล้ว {{ x.closed_at|dt }}</span><br>{{ x.close_note }}{% else %}<span class="chip chip-pending">เปิดอยู่</span>{% endif %}
+          {% if x.evidence %}<br>{{ x.evidence }}{% endif %}
+          {% if x.after_photo_id %}<br><a href="/photos/{{ x.after_photo_id }}"><img class="plan-thumb" src="/photos/{{ x.after_photo_id }}/thumb" alt="ภาพหลังแก้ไข" loading="lazy"></a>{% endif %}
+          {% if x.verified_by %}<br><b class="st-good">ตรวจยืนยันโดย {{ x.verified_by }}</b> {{ x.verified_at|dt }}{% if x.verify_note %}: {{ x.verify_note }}{% endif %}
+          {% elif x.status == 'done' %}<br><span class="muted">รอตรวจยืนยัน</span>{% endif %}
+          {% if editable %}<br><a class="no-print" href="/actions?dept={{ x.department_id }}&status=all#a{{ x.id }}">แก้ไข</a>{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </table></div>
+  </section>
+  {% endfor %}
+</div>
+{% endif %}
+{% endblock %}

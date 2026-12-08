@@ -1,13 +1,41 @@
 {% extends "base.html" %}
 {% block title %}แบบประเมินของโรงงาน{% endblock %}
 {% block content %}
-<div class="page-head"><div><h1>แบบประเมินของโรงงาน</h1><p>แบบตรวจ 5ส แยกตามประเภทพื้นที่ 5 หมวด หมวดละ 3 ข้อ ข้อละ 1 ถึง 4 คะแนน เต็ม 60, เกณฑ์ฉบับที่ {{ rule_rev }}</p></div></div>
+<div class="page-head"><div><h1>แบบประเมินของโรงงาน</h1><p>แบบตรวจ 5ส ตามไฟล์ Excel ของแต่ละแผนก: 5 หมวด หมวดละ 3 ข้อ ข้อละ 1 ถึง 4 คะแนน เต็ม 60, เกณฑ์ฉบับที่ {{ rule_rev }}</p></div></div>
 {% include "admin/_nav.html" %}
 <div class="stack">
   <p class="note blue">จุดตรวจที่เลือกประเภทพื้นที่ตรงกับแบบประเมินจะใช้ 15 ข้อของแบบนั้น
     ข้อที่ <b>AI จากภาพ</b> ให้ AI ให้คะแนน 1 ถึง 4 จากภาพถ่าย ข้อที่ <b>กรรมการในพื้นที่</b> (เช่น บันทึก Checklist การอบรม การตรวจติดตามของหัวหน้า) ภาพเดียวพิสูจน์ไม่ได้ กรรมการให้คะแนนที่หน้า <a href="/sheet">แบบตรวจในพื้นที่</a>
-    คะแนนแผนก = คะแนนที่ได้ ÷ คะแนนเต็ม × 100 และผล ≥{{ s.band_good|num }}% ผ่านและรักษาสภาพ, {{ s.band_mid|num }}% ขึ้นไป ต้องมีแผนยกระดับ, ต่ำกว่านั้น แก้ไขเร่งด่วน
+    คะแนน = คะแนนที่ได้ ÷ คะแนนเต็ม × 100 และสถานะตามเกณฑ์ของแต่ละแบบ (แผ่น Summary ของไฟล์ Excel) แผนกหนึ่งถูกตรวจได้หลายแบบ เช่น Personnel ตรวจ สำนักงาน โรงอาหาร และรอบโรงงาน
     การแก้ไขที่หน้านี้มีผลกับรอบที่สร้างใหม่ รอบที่ตรวจไปแล้วยังใช้เกณฑ์ชุดเดิม</p>
+  {% set missing = builtin.keys()|reject('in', form_keys)|list %}
+  {% if forms and missing %}
+  <div class="note red"><b>มีแบบประเมินจากไฟล์ Excel ที่ยังไม่ได้ติดตั้ง {{ missing|length }} แบบ: {% for k in missing %}{{ k }} {{ builtin[k].area_type }}{{ ', ' if not loop.last }}{% endfor %}</b>
+    <form method="post" action="/admin/forms/restore" style="margin-top:8px" onsubmit="return confirm('ติดตั้งแบบประเมินทั้ง 9 แบบจากไฟล์ Excel ของโรงงาน? ข้อความที่แก้ไว้ของแบบเดิมจะถูกแทนที่ด้วยฉบับในไฟล์ รอบที่ตรวจไปแล้วไม่เปลี่ยน')"><button class="btn primary">ติดตั้งและอัปเดตเป็น 9 แบบตามไฟล์ Excel</button></form></div>
+  {% endif %}
+
+  {% if forms %}
+  <section class="panel" id="depts">
+    <h2>แผนกและแบบประเมินที่ใช้</h2>
+    <p class="muted">ติ๊กแบบประเมินที่แต่ละแผนกต้องถูกตรวจ แบบตรวจในพื้นที่ของแผนกจะมีแบบเหล่านี้ทุกรอบ ถึงแม้ยังไม่ได้ส่งภาพ แผนกหนึ่งมีได้หลายแบบ
+      {% if no_form %}<br><b>ยังมี {{ no_form|length }} แผนกที่ยังไม่ได้เลือกแบบประเมิน</b>{% endif %}</p>
+    <form method="post" action="/admin/forms/depts">
+      <div class="table-wrap"><table class="matrix">
+        <tr><th>แผนก</th>{% for f in forms %}<th class="c" title="{{ f.area_type }}">{{ f.key }}</th>{% endfor %}</tr>
+        {% for d in all_depts %}
+        {% set have = (d.form_keys or []) if d.form_keys else guesses.get(d.id, []) %}
+        <tr><td>{{ d.name }} <span class="muted">{{ d.code }}</span>{% if not d.form_keys and guesses.get(d.id) %} <span class="chip chip-pending">เดาจากชื่อ ยังไม่บันทึก</span>{% endif %}<input type="hidden" name="seen_{{ d.id }}" value="1"></td>
+          {% for f in forms %}<td class="c"><input type="checkbox" name="f_{{ d.id }}_{{ f.key }}" value="1"{{ ' checked' if f.key in have }} aria-label="{{ d.name }} {{ f.area_type }}"></td>{% endfor %}</tr>
+        {% else %}
+        <tr><td colspan="{{ forms|length + 1 }}" class="muted">ยังไม่มีแผนก เพิ่มที่หน้า แผนก</td></tr>
+        {% endfor %}
+      </table></div>
+      <p class="muted">{% for f in forms %}<b>{{ f.key }}</b> {{ f.area_type }}{{ ', ' if not loop.last }}{% endfor %}</p>
+      <div class="actions"><button class="btn primary">บันทึกแบบประเมินของแผนก</button></div>
+    </form>
+    <form method="post" action="/admin/forms/depts" style="margin-top:8px"><input type="hidden" name="auto" value="1"><button class="btn small quiet">จับคู่อัตโนมัติจากชื่อแผนก (เฉพาะแผนกที่ยังไม่ได้เลือก)</button></form>
+  </section>
+  {% endif %}
 
   {% if stray %}
   <section class="panel" id="retype" style="border-left:4px solid var(--red, #C0392B)">
@@ -32,14 +60,33 @@
   {% endif %}
   {% if not forms %}
   <div class="empty"><h2>ยังไม่ได้ติดตั้งแบบประเมินของโรงงาน</h2>
-    <p>ติดตั้ง 7 แบบจากไฟล์ของโรงงาน (คลังสินค้า PC&amp;L งานเชื่อมประกอบ งานปั๊มขึ้นรูป ซ่อมบำรุง สำนักงาน โรงอาหาร รอบโรงงาน) หรือใช้ชุดตั้งค่าที่หน้า เริ่มต้นใช้งาน ซึ่งตั้งเกณฑ์ช่วงคะแนนและกำหนดเสร็จของงานแก้ไขให้ด้วย</p>
-    <form method="post" action="/admin/forms/restore"><button class="btn primary">ติดตั้งแบบประเมิน 7 แบบ</button></form></div>
+    <p>ติดตั้ง 9 แบบจากไฟล์ Excel ของโรงงาน: PC&amp;L คลังสินค้า, Welding Assembly, Stamping / Tool &amp; Die, Maintenance, Office, Canteen, Surrounding Factory, QA Lab Room และ QC Inspection หรือใช้ชุดตั้งค่าที่หน้า เริ่มต้นใช้งาน ซึ่งตั้งกำหนดเสร็จของงานแก้ไขให้ด้วย</p>
+    <form method="post" action="/admin/forms/restore"><button class="btn primary">ติดตั้งแบบประเมิน 9 แบบ</button></form></div>
   {% endif %}
 
   {% for f in forms %}
   <section class="panel" id="form-{{ f.key }}">
     <div class="area-head" style="margin-top:0"><h2>{{ f.key }}: {{ f.area_type }}</h2>
       <span class="muted">{{ f['items']|length }} ข้อ, AI จากภาพ {{ f.photo }} ข้อ, กรรมการ {{ f.audit }} ข้อ{% if f.active < f['items']|length %}, ปิดใช้ {{ f['items']|length - f.active }} ข้อ{% endif %}</span></div>
+    {% if f.meta.title %}<p class="muted" style="margin:0">{{ f.meta.title }}{% if f.meta.file %}, ไฟล์ {{ f.meta.file }}{% endif %}</p>{% endif %}
+    <details class="edit" style="margin:8px 0">
+      <summary><span style="text-align:left;flex:1"><b>เกณฑ์สถานะ:</b> {{ f.bands_text }}</span><span class="muted">แก้</span></summary>
+      {% set bs = f.meta.bands or [] %}
+      <form method="post" action="/admin/forms/{{ f.key }}/meta">
+        {% for i in (1, 2, 3) %}
+        <div class="grid-2">
+          <label class="field"><span>ขั้นที่ {{ i }}: ร้อยละตั้งแต่{% if i > 1 %} <em>ไม่บังคับ</em>{% endif %}</span><input type="number" name="band{{ i }}" min="0" max="100" step="0.01" value="{{ bs[i - 1][0]|num if bs|length >= i else '' }}"></label>
+          <label class="field"><span>ชื่อสถานะ</span><input type="text" name="label{{ i }}" maxlength="80" value="{{ bs[i - 1][1] if bs|length >= i else '' }}"></label>
+        </div>
+        {% endfor %}
+        <div class="grid-2">
+          <label class="field"><span>ต่ำกว่าทุกขั้น</span><input type="text" name="else_label" maxlength="80" required value="{{ f.meta.else_label or 'ปรับปรุง' }}"></label>
+          <label class="field"><span>ยังประเมินไม่ครบ</span><input type="text" name="pending_label" maxlength="40" value="{{ f.meta.pending_label or 'รอประเมิน' }}"></label>
+        </div>
+        <label class="field"><span>คำในชื่อแผนกที่ใช้จับคู่อัตโนมัติ <em>คั่นด้วยจุลภาค</em></span><input type="text" name="dept_hint" maxlength="300" value="{{ (f.meta.dept_hint or [])|join(', ') }}"></label>
+        <button class="btn primary">บันทึกเกณฑ์ของ {{ f.key }}</button>
+      </form>
+    </details>
     {% if f.area_type not in area_types %}<p class="note red">ประเภทพื้นที่นี้ไม่อยู่ในรายการประเภทพื้นที่ของระบบ เพิ่มที่หน้า ตั้งค่า เพื่อให้จุดตรวจเลือกได้</p>{% endif %}
     {% set ns = namespace(cat='') %}
     {% for k in f['items'] %}
@@ -72,20 +119,21 @@
   {% endfor %}
 
   <section class="panel">
-    <h2>นำเข้าแบบประเมินจากไฟล์ Word</h2>
-    <p class="muted">ใช้ไฟล์ .docx รูปแบบเดียวกับแบบตรวจของโรงงาน: ตารางที่แต่ละแถวมีเลขข้อ (1.1 ถึง 5.3) หัวข้อตรวจ และคำอธิบายระดับ 1 ไม่ดี, 2 พอใช้, 3 ดี, 4 ดีมาก
-      ระบบอ่านหัวข้อและคำอธิบายทุกระดับให้เอง ข้อ 4.2, 4.3 และหมวด 5 ตั้งต้นให้กรรมการประเมินในพื้นที่ (เปลี่ยนได้ทีละข้อหลังนำเข้า)
-      ถ้ารหัสซ้ำกับแบบที่มีอยู่ ระบบจะแทนที่ข้อของแบบนั้นทั้งหมด</p>
+    <h2>นำเข้าแบบประเมินจากไฟล์ Excel หรือ Word</h2>
+    <p class="muted">ใช้ไฟล์ Excel (.xlsx) รูปแบบเดียวกับแบบตรวจของแผนก: แผ่น Audit Form (เลขข้อ 1.1 ถึง 5.3 หัวข้อ และคำอธิบายระดับ 1 Poor ถึง 4 Excellent), แผ่น Summary (เกณฑ์สถานะ) และแผ่น Action Plan หนึ่งไฟล์มีได้หลายแบบ เช่นไฟล์ของ Personnel
+      ระบบอ่านหัวข้อ คำอธิบายทุกระดับ และเกณฑ์สถานะจากสูตรในแผ่น Summary ให้เอง แบบที่ชื่อตรงกับแบบเดิมจะแทนที่แบบเดิม (เว้นรหัสว่างไว้)
+      แบบใหม่ที่ไม่ตรงกับแบบเดิม ให้ใส่รหัสและประเภทพื้นที่ (ไฟล์ละ 1 แบบ) ข้อ 4.2, 4.3 และหมวด 5 ตั้งต้นให้กรรมการประเมินในพื้นที่ ไฟล์ Word (.docx) แบบเดิมยังใช้ได้</p>
     <form method="post" action="/admin/forms/import" enctype="multipart/form-data">
       <div class="grid-2">
-        <label class="field"><span>รหัสแบบประเมิน <em>อังกฤษ 2-4 ตัว เช่น WH, PT</em></span><input type="text" name="key" required maxlength="4" pattern="[A-Za-z0-9]{1,4}"></label>
-        <label class="field"><span>ประเภทพื้นที่ <em>จุดตรวจที่เลือกประเภทนี้จะใช้แบบนี้</em></span><input type="text" name="area_type" required maxlength="60" list="type-list"></label>
+        <label class="field"><span>รหัสแบบประเมิน <em>เว้นว่างได้ถ้าชื่อแบบตรงกับแบบเดิม, ใหม่ใช้อังกฤษ 2-4 ตัว เช่น PT</em></span><input type="text" name="key" maxlength="4" pattern="[A-Za-z0-9]{1,4}"></label>
+        <label class="field"><span>ประเภทพื้นที่ <em>สำหรับแบบใหม่</em></span><input type="text" name="area_type" maxlength="60" list="type-list"></label>
       </div>
       <datalist id="type-list">{% for t in area_types %}<option value="{{ t }}">{% endfor %}</datalist>
-      <label class="field"><span>ไฟล์ Word (.docx)</span><input type="file" name="file" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" required></label>
+      <label class="field"><span>ไฟล์ Excel (.xlsx) หรือ Word (.docx)</span><input type="file" name="file" accept=".xlsx,.docx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.openxmlformats-officedocument.wordprocessingml.document" required></label>
       <button class="btn primary">นำเข้าแบบประเมิน</button>
     </form>
-    {% if forms %}<form method="post" action="/admin/forms/restore" style="margin-top:12px" onsubmit="return confirm('คืนค่าแบบประเมินทั้ง 7 แบบจากไฟล์ของโรงงาน? ข้อความที่แก้ไว้ของ 7 แบบนี้จะถูกแทนที่')"><button class="btn small quiet">คืนค่า 7 แบบจากไฟล์ของโรงงาน</button></form>{% endif %}
+    {% if forms %}<form method="post" action="/admin/forms/restore" style="margin-top:12px" onsubmit="return confirm('คืนค่าแบบประเมินทั้ง 9 แบบจากไฟล์ Excel ของโรงงาน? ข้อความและเกณฑ์ที่แก้ไว้ของ 9 แบบนี้จะถูกแทนที่')"><button class="btn small quiet">คืนค่า 9 แบบจากไฟล์ Excel ของโรงงาน</button></form>{% endif %}
+    <p class="muted" style="margin-top:8px"><a href="/sheet/template.xlsx">ดาวน์โหลดแบบฟอร์มเปล่า (Excel) ของทุกแบบ</a> สำหรับพิมพ์ไปตรวจหน้างาน แล้วอัปโหลดผลกลับที่หน้า แบบตรวจในพื้นที่</p>
   </section>
 </div>
 {% endblock %}

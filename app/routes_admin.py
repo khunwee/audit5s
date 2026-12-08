@@ -15,7 +15,7 @@ from starlette.background import BackgroundTask
 
 from . import (actions as act_mod, ai, backup, cameras, config, forms as forms_mod, keepalive, notify, presets, providers, rounds_auto, rules,
                schedule, scheduler, scoring, security, settings_store, storage, worker)
-from .db import (DEFAULT_CRITERIA, Action, AuditArea, AuditLog, Camera, Checkpoint, checklist_snapshot, seed_checkpoints, Channel, Criterion, Department, DeptSummary, NotifyEvent,
+from .db import (DEFAULT_CRITERIA, Action, AuditArea, AuditLog, Camera, Checkpoint, checklist_snapshot, form_meta_snapshot, seed_checkpoints, Channel, Criterion, Department, DeptSummary, NotifyEvent,
                  NotifyLog, Photo, PhotoImage, PhotoThumb, Round, User, get_db, log, now, rubric_snapshot)
 from .photos import area_types
 from .routes_main import download, form_data, may_verify
@@ -117,7 +117,7 @@ def round_save(request: Request, form=Depends(form_data), user=Depends(need("rou
             flash(request, "โหมดรายการตรวจต้องมีรายการตรวจที่เปิดใช้อย่างน้อย 1 ข้อ", "err")
             return back("/admin/checkpoints" if can(user, "criteria") else "/admin/rounds")
         rnd = Round(rubric=rubric, status="open", mode=mode, checklist=checklist,
-                    rule_rev=int(s.get("_rule_rev", 0) or 0))
+                    rule_rev=int(s.get("_rule_rev", 0) or 0), form_meta=form_meta_snapshot(db) if checklist else None)
         start = _date(form.get("start_date"))
         if form.get("auto_open") == "1" and start is not None and start > rounds_auto.today():
             rnd.status = "planned"                       # รอเปิดเองเมื่อถึงวันเริ่ม
@@ -184,6 +184,7 @@ def round_action(rid: int, action: str, request: Request, user=Depends(current_u
             rnd.rule_rev = int(settings_store.load().get("_rule_rev", 0) or 0)
             if (rnd.mode or "level") == "checklist":
                 rnd.checklist = checklist_snapshot(db)
+                rnd.form_meta = form_meta_snapshot(db)
         target = q.filter(Photo.has_image.is_(True))
         if action == "retry-errors":
             target = target.filter(Photo.status == "error")
@@ -433,8 +434,16 @@ def forms_page(request: Request, user=Depends(need("criteria")), db=Depends(get_
     depts = {d.id: d.name for d in db.query(Department).all()}
     stray_rows = [dict(a=a, dept=depts.get(a.department_id, "-"), guess=forms_mod.guess_type(a.name, a.area_type or "", fs))
                   for a in stray]
+    metas = forms_mod.meta_all()
+    for f in fs:
+        f["meta"] = metas.get(f["key"], {})
+        f["bands_text"] = forms_mod.bands_text(f["meta"] or None)
+    all_depts = db.query(Department).filter(Department.active.is_(True)).order_by(Department.name).all()
+    keys = [f["key"] for f in fs]
+    no_form = [d for d in all_depts if not [k for k in (d.form_keys or []) if k in keys]]
     return render(request, "admin/forms.html", user, db, forms=fs, builtin=builtin, s=s, stray=stray, stray_rows=stray_rows,
-                  form_types=[f["area_type"] for f in fs],
+                  form_types=[f["area_type"] for f in fs], all_depts=all_depts, form_keys=keys, no_form=no_form,
+                  guesses={d.id: forms_mod.guess_dept_forms(d, {k: metas.get(k, {}) for k in keys}) for d in no_form},
                   rule_rev=int(s.get("_rule_rev", 0) or 0), levels=rules.SCORE_WORDS,
                   area_types=area_types(s), crits=dict(forms_mod.CATEGORIES))
 
@@ -460,44 +469,124 @@ def forms_item_save(kid: int, request: Request, form=Depends(form_data), user=De
     return back("/admin/forms#" + k.code)
 
 
-@router.post("/forms/import")
-def forms_import(request: Request, form=Depends(form_data), user=Depends(need("criteria")), db=Depends(get_db)):
-    file = form.get("file")
-    if file is None or not hasattr(file, "file"):
-        flash(request, "เลือกไฟล์ Word (.docx) ของแบบประเมิน", "err")
-        return back("/admin/forms")
-    key = re.sub(r"[^A-Z0-9]", "", (form.get("key") or "").upper())[:4]
-    area_type = (form.get("area_type") or "").strip()[:60]
-    if not key or not area_type:
-        flash(request, "ใส่รหัสแบบประเมิน (อังกฤษ 2-4 ตัว เช่น WH) และชื่อประเภทพื้นที่", "err")
-        return back("/admin/forms")
-    data = file.file.read(5 * 1024 * 1024 + 1)
-    if len(data) > 5 * 1024 * 1024:
-        flash(request, "ไฟล์ใหญ่เกิน 5 MB", "err")
-        return back("/admin/forms")
-    try:
-        parsed = forms_mod.parse_docx(io.BytesIO(data))
-    except ValueError as e:
-        flash(request, str(e), "err")
-        return back("/admin/forms")
+def _install_imported(db, key: str, area_type: str, items: list) -> int:
     other = db.query(Checkpoint).filter(Checkpoint.scale == 4, Checkpoint.area_id.is_(None), Checkpoint.form != key).all()
     if any(area_type in (k.area_types or []) for k in other):
-        flash(request, f"ประเภทพื้นที่ {area_type} ผูกกับแบบประเมินอื่นอยู่แล้ว ใช้ชื่อประเภทพื้นที่อื่น หรือนำเข้าทับด้วยรหัสเดิมของแบบนั้น", "err")
-        return back("/admin/forms")
+        raise ValueError(f"ประเภทพื้นที่ {area_type} ผูกกับแบบประเมินอื่นอยู่แล้ว ใช้ชื่อประเภทพื้นที่อื่น หรือนำเข้าทับด้วยรหัสเดิมของแบบนั้น")
     forms_mod.ensure_categories(db)
+    mine = db.query(Checkpoint).filter(Checkpoint.form == key, Checkpoint.area_id.is_(None)).first()
     used = [x.sort_order or 0 for x in other]
-    n = forms_mod.install(db, key, area_type, parsed["items"], sort_base=(max(used) // 1000 + 1) * 1000 if used else 1000)
+    base = (mine.sort_order // 1000) * 1000 if mine and mine.sort_order else ((max(used) // 1000 + 1) * 1000 if used else 1000)
+    n = forms_mod.install(db, key, area_type, items, sort_base=base)
     s = settings_store.load()
     types = [str(t) for t in (s.get("area_types") or [])]
     if area_type not in types:
         settings_store.save(db, {"area_types": types + [area_type]})
+    return n
+
+
+@router.post("/forms/import")
+def forms_import(request: Request, form=Depends(form_data), user=Depends(need("criteria")), db=Depends(get_db)):
+    """นำเข้าแบบประเมินจากไฟล์ Excel ของโรงงาน (หนึ่งไฟล์มีได้หลายแบบ) หรือไฟล์ Word"""
+    file = form.get("file")
+    if file is None or not hasattr(file, "file"):
+        flash(request, "เลือกไฟล์ Excel (.xlsx) หรือ Word (.docx) ของแบบประเมิน", "err")
+        return back("/admin/forms")
+    key = re.sub(r"[^A-Z0-9]", "", (form.get("key") or "").upper())[:4]
+    area_type = (form.get("area_type") or "").strip()[:60]
+    data = file.file.read(15 * 1024 * 1024 + 1)
+    if len(data) > 15 * 1024 * 1024:
+        flash(request, "ไฟล์ใหญ่เกิน 15 MB", "err")
+        return back("/admin/forms")
+    is_xlsx = (file.filename or "").lower().endswith((".xlsx", ".xlsm")) or data[:2] == b"PK" and b"xl/" in data[:4000]
+    metas = forms_mod.meta_all()
+    try:
+        if is_xlsx:
+            parsed = forms_mod.parse_xlsx(io.BytesIO(data))
+        else:
+            parsed = [dict(forms_mod.parse_docx(io.BytesIO(data)), bands=None)]
+        plan = []
+        for x in parsed:
+            if key and len(parsed) == 1:
+                k, t = key, area_type or metas.get(key, {}).get("area_type", "")
+            else:
+                k = next((m for m, v in metas.items() if " ".join((v.get("title") or "").split()).lower() == x["title"].lower()), "")
+                t = metas.get(k, {}).get("area_type", "")
+            if not k or not t:
+                raise ValueError(f"แบบ {x['title']} ไม่ตรงกับแบบประเมินที่มีอยู่ ใส่รหัสแบบประเมินและชื่อประเภทพื้นที่ "
+                                 "(ไฟล์ที่มีหลายแบบในไฟล์เดียว นำเข้าได้เฉพาะแบบที่ชื่อตรงกับแบบเดิม)")
+            plan.append((k, t, x))
+        made = []
+        for k, t, x in plan:
+            n = _install_imported(db, k, t, x["items"])
+            meta = dict(area_type=t, title=x["title"], file=file.filename or "")
+            if x.get("bands"):
+                meta.update(bands=x["bands"], else_label=x["else_label"], pending_label=x["pending_label"])
+            forms_mod.save_meta(db, k, meta)
+            made.append(f"{k} ({t}) {n} ข้อ")
+    except ValueError as e:
+        db.rollback()
+        flash(request, str(e), "err")
+        return back("/admin/forms")
     rev = bump_rule_rev(db)
-    log(db, user, "import_form", f"ฉบับที่ {rev}: {key} {area_type} จากไฟล์ {file.filename} {n} ข้อ")
+    log(db, user, "import_form", f"ฉบับที่ {rev}: จากไฟล์ {file.filename}: " + ", ".join(made))
     db.commit()
-    audit = sum(1 for x in parsed["items"] if x["source"] == "audit")
-    flash(request, f"นำเข้าแบบประเมิน {key} ({area_type}) {n} ข้อแล้ว: AI ประเมินจากภาพ {n - audit} ข้อ กรรมการประเมินในพื้นที่ {audit} ข้อ "
-                   "ตรวจคำอธิบายแต่ละข้อด้านล่าง แล้วสร้างรอบใหม่เพื่อใช้แบบนี้")
-    return back("/admin/forms#form-" + key)
+    flash(request, f"นำเข้าแบบประเมิน {len(made)} แบบแล้ว: " + ", ".join(made)
+          + " ตรวจหัวข้อและเกณฑ์สถานะด้านล่าง แล้วสร้างรอบใหม่เพื่อใช้แบบนี้ (รอบเดิมยังใช้เกณฑ์ชุดเดิม)")
+    return back("/admin/forms")
+
+
+@router.post("/forms/depts")
+def forms_depts(request: Request, form=Depends(form_data), user=Depends(need("criteria")), db=Depends(get_db)):
+    """ผูกแผนกกับแบบประเมิน: แผนกหนึ่งมีได้หลายแบบ เช่น Personnel = สำนักงาน โรงอาหาร รอบโรงงาน"""
+    keys = {f["key"] for f in forms_mod.summary(db)}
+    if form.get("auto") == "1":
+        n = forms_mod.assign_departments(db, only_empty=True)
+        log(db, user, "assign_forms", f"จับคู่แผนกกับแบบประเมินจากชื่อแผนก {n} แผนก")
+        db.commit()
+        flash(request, f"จับคู่แผนกกับแบบประเมินจากชื่อแผนกแล้ว {n} แผนก ตรวจในตารางแล้วแก้ได้" if n
+              else "ไม่พบแผนกที่จับคู่จากชื่อได้ เลือกแบบประเมินของแต่ละแผนกในตาราง", "ok" if n else "warn")
+        return back("/admin/forms#depts")
+    changed = []
+    for d in db.query(Department).filter(Department.active.is_(True)).all():
+        if form.get(f"seen_{d.id}") != "1":
+            continue
+        chosen = [k for k in sorted(keys) if form.get(f"f_{d.id}_{k}") == "1"]
+        keep = [k for k in (d.form_keys or []) if k not in keys]          # แบบที่ถูกลบไปแล้วไม่ต้องแสดง แต่ไม่ทิ้ง
+        if sorted(chosen) != sorted(k for k in (d.form_keys or []) if k in keys):
+            changed.append(f"{d.name}: {', '.join(chosen) or '-'}")
+        d.form_keys = keep + chosen or None
+    log(db, user, "assign_forms", "; ".join(changed)[:2000] or "ไม่มีการเปลี่ยน")
+    db.commit()
+    flash(request, f"บันทึกแบบประเมินของแผนก {len(changed)} แผนกแล้ว แบบตรวจในพื้นที่ของแผนกจะแสดงตามนี้ทุกรอบที่ใช้แบบประเมิน")
+    return back("/admin/forms#depts")
+
+
+@router.post("/forms/{key}/meta")
+def forms_meta_save(key: str, request: Request, form=Depends(form_data), user=Depends(need("criteria")), db=Depends(get_db)):
+    """เกณฑ์สถานะของแบบประเมิน (ตามแผ่น Summary ของไฟล์ Excel) และคำที่ใช้จับคู่ชื่อแผนก"""
+    key = re.sub(r"[^A-Z0-9]", "", key.upper())[:4]
+    bands = []
+    for i in (1, 2, 3):
+        v, t = (form.get(f"band{i}") or "").strip(), (form.get(f"label{i}") or "").strip()[:80]
+        if v and t:
+            try:
+                bands.append([max(0.0, min(100.0, float(v))), t])
+            except ValueError:
+                pass
+    other = (form.get("else_label") or "").strip()[:80]
+    if not bands or not other:
+        flash(request, f"แบบ {key}: ใส่อย่างน้อย 1 ขั้น (ร้อยละและชื่อสถานะ) และชื่อสถานะเมื่อต่ำกว่าทุกขั้น", "err")
+        return back(f"/admin/forms#form-{key}")
+    bands.sort(key=lambda x: -x[0])
+    hint = [w.strip() for w in re.split(r"[,\n]", form.get("dept_hint") or "") if w.strip()][:20]
+    forms_mod.save_meta(db, key, dict(bands=bands, else_label=other, dept_hint=hint,
+                                      pending_label=(form.get("pending_label") or "รอประเมิน").strip()[:40]))
+    rev = bump_rule_rev(db)
+    log(db, user, "save_form_meta", f"ฉบับที่ {rev}: {key} {forms_mod.bands_text(dict(bands=bands, else_label=other))}")
+    db.commit()
+    flash(request, f"บันทึกเกณฑ์สถานะของแบบ {key} แล้ว มีผลกับรอบที่สร้างใหม่")
+    return back(f"/admin/forms#form-{key}")
 
 
 @router.post("/forms/retype")
@@ -529,14 +618,12 @@ def forms_retype(request: Request, form=Depends(form_data), user=Depends(need("c
 
 @router.post("/forms/restore")
 def forms_restore(request: Request, form=Depends(form_data), user=Depends(need("criteria")), db=Depends(get_db)):
-    """คืนค่าแบบประเมินของโรงงานจากชุดตั้งต้น (ทั้ง 7 แบบ หรือแบบเดียว)"""
+    """คืนค่าแบบประเมินของโรงงานจากชุดตั้งต้น (ทั้ง 9 แบบ หรือแบบเดียว) พร้อมเกณฑ์สถานะตามไฟล์ Excel"""
     key = (form.get("key") or "").strip().upper()
-    forms_mod.ensure_categories(db)
     chosen = [f for f in forms_mod.FORMS if not key or f["key"] == key]
-    n = 0
-    for i, f in enumerate(forms_mod.FORMS):
-        if f in chosen:
-            n += forms_mod.install(db, f["key"], f["area_type"], f["items"], sort_base=(i + 1) * 1000)
+    n = forms_mod.install_builtin(db, [f["key"] for f in chosen])
+    db.flush()
+    auto = forms_mod.assign_departments(db, only_empty=True) if not key else 0
     s = settings_store.load()
     types = [str(t) for t in (s.get("area_types") or [])]
     add = [f["area_type"] for f in chosen if f["area_type"] not in types]
@@ -545,7 +632,9 @@ def forms_restore(request: Request, form=Depends(form_data), user=Depends(need("
     rev = bump_rule_rev(db)
     log(db, user, "restore_forms", f"ฉบับที่ {rev}: {key or 'ทั้งหมด'} {n} ข้อ")
     db.commit()
-    flash(request, f"คืนค่าแบบประเมินจากไฟล์ของโรงงาน {len(chosen)} แบบ {n} ข้อแล้ว")
+    flash(request, f"ติดตั้งแบบประเมินจากไฟล์ของโรงงาน {len(chosen)} แบบ {n} ข้อแล้ว"
+          + (f" และจับคู่แผนกกับแบบประเมินจากชื่อแผนก {auto} แผนก" if auto else "")
+          + " มีผลกับรอบที่สร้างใหม่ รอบเดิมยังใช้เกณฑ์ชุดเดิม")
     return back("/admin/forms")
 
 
@@ -557,6 +646,9 @@ def forms_delete(key: str, request: Request, user=Depends(need("criteria")), db=
     rev = bump_rule_rev(db)
     log(db, user, "delete_form", f"ฉบับที่ {rev}: {key} {n} ข้อ")
     db.commit()
+    if key not in {f["key"] for f in forms_mod.FORMS}:
+        forms_mod.drop_meta(db, key)
+        db.commit()
     flash(request, f"ลบแบบประเมิน {key} ({n} ข้อ) แล้ว รอบที่ตรวจไปแล้วยังใช้เกณฑ์ชุดเดิม")
     return back("/admin/forms")
 

@@ -7,7 +7,7 @@ import calendar
 from datetime import date, timedelta
 
 from . import cameras, notify, scoring, settings_store
-from .db import DATA_VERSION, Round, checklist_snapshot, log, now, rubric_snapshot
+from .db import DATA_VERSION, Round, checklist_snapshot, form_meta_snapshot, log, now, rubric_snapshot
 
 THAI_MONTHS = ["", "มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน", "กรกฎาคม", "สิงหาคม", "กันยายน",
                "ตุลาคม", "พฤศจิกายน", "ธันวาคม"]
@@ -83,7 +83,7 @@ def apply(db, day: date = None) -> dict:
                 rnd = Round(name=name[:160], note="สร้างโดยระบบตามรอบอัตโนมัติ", start_date=start, end_date=end,
                             status="open" if start <= day else "planned", min_photos=base.min_photos, rubric=rubric,
                             mode=mode, checklist=checklist, rule_rev=int(s.get("_rule_rev", 0) or 0),
-                            auto_open=True, auto_close=True)
+                            form_meta=form_meta_snapshot(db) if checklist else None, auto_open=True, auto_close=True)
                 db.add(rnd)
                 db.flush()
                 if rnd.status == "open":

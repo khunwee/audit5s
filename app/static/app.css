@@ -455,3 +455,21 @@ table.sheet .sheet-total td { border-top: 2px solid var(--ink, #222); }
 table.sheet td.r { white-space: nowrap; }
 @media (max-width: 600px) { table.sheet { font-size: .9rem; } table.sheet td:first-child { white-space: nowrap; } }
 @media (max-width: 600px) { table.sheet .of4 { display: none; } table.sheet td:nth-child(2) { overflow-wrap: anywhere; } }
+/* สถานะตามเกณฑ์ของแบบประเมิน */
+.st-good { color: var(--go); }
+.st-mid { color: #8A6500; }
+.st-low { color: var(--tag); }
+table.matrix td.c, table.matrix th.c { text-align: center; }
+table.matrix td.c input { width: 20px; height: 20px; }
+table.sheet-sum td, table.sheet-sum th { padding: 6px 8px; }
+details.override { margin-top: 6px; }
+details.override > summary { cursor: pointer; font-size: .9rem; }
+@media print { details.override:not([open]) { display: none; } }
+.grid-3 { display: grid; gap: 0 14px; }
+@media (min-width: 720px) { .grid-3 { grid-template-columns: 1fr 1fr 1fr; } }
+table.plan td { vertical-align: top; font-size: .92rem; }
+table.plan td.c { text-align: center; }
+.plan-thumb { width: 120px; max-width: 100%; border-radius: 6px; margin: 4px 0; }
+ol.whys { margin: 0 0 4px; padding-left: 1.3em; }
+fieldset.whys-in { border: 1px solid var(--line, #ddd); border-radius: 8px; padding: 6px 12px 0; margin: 0 0 10px; }
+fieldset.whys-in legend { font-weight: 600; padding: 0 4px; }

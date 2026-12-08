@@ -4,7 +4,10 @@
 {% block content %}
 <div class="page-head">
   <div><h1>แบบตรวจในพื้นที่</h1><p>คะแนนตามแบบประเมินของโรงงาน: 15 ข้อ ข้อละ 1 ถึง 4 คะแนนรวม = คะแนนที่ได้ ÷ คะแนนเต็ม × 100</p></div>
-  {% if rnd and dept %}<div class="actions no-print"><button class="btn small quiet" type="button" onclick="window.print()">พิมพ์</button></div>{% endif %}
+  {% if rnd and dept and fs %}<div class="actions no-print">
+    <a class="btn small" href="/sheet/export.xlsx?round={{ rnd.id }}&dept={{ dept.id }}">ดาวน์โหลด Excel</a>
+    <a class="btn small quiet" href="/actions/plan?round={{ rnd.id }}&dept={{ dept.id }}">Action Plan</a>
+    <button class="btn small quiet" type="button" onclick="window.print()">พิมพ์</button></div>{% endif %}
 </div>
 {% if not rounds %}
   <div class="empty"><h2>ยังไม่มีรอบที่ใช้แบบประเมิน 4 ระดับ</h2>
@@ -15,26 +18,72 @@
   <label class="field"><span>แผนก</span><select name="dept"><option value="">เลือกแผนก</option>{% for d in depts %}<option value="{{ d.id }}"{{ ' selected' if dept and d.id == dept.id }}>{{ d.name }}</option>{% endfor %}</select></label>
 </form>
 {% if not dept %}
-  <div class="empty"><h2>เลือกแผนกที่จะดูหรือประเมิน</h2><p>แบบตรวจหนึ่งชุดต่อแผนกต่อประเภทพื้นที่ในแต่ละรอบ</p></div>
+  <div class="empty"><h2>เลือกแผนกที่จะดูหรือประเมิน</h2><p>แบบตรวจหนึ่งชุดต่อแผนกต่อแบบประเมินในแต่ละรอบ แผนกหนึ่งอาจมีหลายแบบ เช่น สำนักงาน โรงอาหาร และรอบโรงงาน</p></div>
 {% else %}
 <div class="stack">
   <section class="panel">
     <div class="score-head">
       {{ m.tag(fs.avg, true) }}
       <div><span class="of">{{ fs.got|num }} / {{ fs.max|num }} คะแนน</span>
-        {% if fs.avg is not none %}<br><b>{{ form_status(fs.avg) }}</b>{% if fs.n_scored < fs.n_items %} <span class="chip chip-pending">ผลชั่วคราว มีผลแล้ว {{ fs.n_scored }} จาก {{ fs.n_items }} ข้อ</span>{% endif %}{% endif %}
+        {% if fs.avg is not none %}<br><b class="st-{{ fs.level }}">{{ fs.status }}</b>{% if fs.n_scored < fs.n_items %} <span class="chip chip-pending">ผลชั่วคราว มีผลแล้ว {{ fs.n_scored }} จาก {{ fs.n_items }} ข้อ</span>{% endif %}{% endif %}
         <br><span class="muted">{{ dept.name }}, {{ rnd.name }}, นับจากภาพ {{ n_photos }} ภาพ{% if unverified %} (รอยืนยันอีก {{ unverified }} ภาพ){% endif %}</span></div>
     </div>
+    {% if fs.sheets|length > 1 %}
+    <div class="table-wrap" style="margin-top:10px"><table>
+      <tr><th>แบบประเมิน</th><th class="r">คะแนน</th><th class="r">ร้อยละ</th><th>สถานะ</th></tr>
+      {% for sh in fs.sheets %}<tr><td><a href="#sheet-{{ loop.index }}">{{ sh.area_type }}</a></td><td class="r">{{ sh.got|num }} / {{ sh.max|num }}</td><td class="r">{{ sh.pct|num if sh.pct is not none else '-' }}{{ '%' if sh.pct is not none }}</td>
+        <td>{% if sh.done %}<b class="st-{{ sh.level }}">{{ sh.status }}</b>{% else %}<span class="chip chip-pending">{{ (sh.meta or {}).pending_label or 'รอประเมิน' }}</span>{% endif %}</td></tr>{% endfor %}
+    </table></div>
+    {% endif %}
     {% if fs.sheet_missing %}<p class="note" style="margin-top:12px">ยังมี {{ fs.sheet_missing }} ข้อที่กรรมการยังไม่ให้คะแนน คะแนนตอนนี้คิดจากข้อที่มีผลแล้วเท่านั้น{% if settings.require_sheet %} และแผนกจะยังไม่ถูกจัดอันดับจนกว่าจะครบ{% endif %}</p>{% endif %}
-    <p class="muted" style="margin-top:8px">เกณฑ์: ≥{{ settings.band_good|num }}% ผ่านและรักษาสภาพ, {{ settings.band_mid|num }}% ถึงต่ำกว่า {{ settings.band_good|num }}% ต้องมีแผนยกระดับ, ต่ำกว่า {{ settings.band_mid|num }}% แก้ไขเร่งด่วน ข้อที่ได้ 1 หรือ 2 ต้องมีงานแก้ไขพร้อมภาพก่อน-หลัง สาเหตุ การแก้ไขถาวร ผู้รับผิดชอบ และกำหนดเสร็จ</p>
+    <p class="muted" style="margin-top:8px">เกณฑ์สถานะรวม: {{ fs.bands }}. ข้อที่ได้ 1 หรือ 2 ต้องมีงานแก้ไขพร้อมภาพก่อน-หลัง สาเหตุ (5 Why) การแก้ไขถาวร ผู้รับผิดชอบ และกำหนดเสร็จ</p>
   </section>
 
+  {% if editable %}
+  <section class="panel no-print">
+    <details class="edit">
+      <summary><span style="text-align:left;flex:1"><b>นำเข้าผลตรวจจากไฟล์ Excel</b> <span class="muted">ไฟล์แบบตรวจของโรงงานที่กรอกคะแนนแล้ว หรือไฟล์ที่ดาวน์โหลดจากหน้านี้</span></span><span class="muted">เปิด</span></summary>
+      <form method="post" action="/sheet/import" enctype="multipart/form-data">
+        <input type="hidden" name="round_id" value="{{ rnd.id }}"><input type="hidden" name="dept_id" value="{{ dept.id }}">
+        <p class="muted">ระบบอ่านคะแนนช่อง คะแนน / Score และหมายเหตุของทุกแผ่น Audit Form ในไฟล์ จับคู่กับแบบประเมินของรอบจากชื่อแบบหรือหัวข้อตรวจ อ่านผู้ตรวจและวันที่ตรวจ
+          และเพิ่มแถวในแผ่น Action Plan เป็นงานแก้ไข ช่องคะแนนที่ว่างไม่ถูกแตะ <a href="/sheet/template.xlsx">ดาวน์โหลดแบบฟอร์มเปล่า</a></p>
+        <label class="field"><span>ไฟล์ Excel (.xlsx)</span><input type="file" name="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required></label>
+        <label class="check"><input type="checkbox" name="use_photo" value="1" checked> ใช้คะแนนในไฟล์แทนค่าของ AI ในข้อที่ประเมินจากภาพด้วย (กรรมการตรวจครบ 15 ข้อหน้างาน)</label>
+        <button class="btn primary" style="margin-top:8px">นำเข้าผลตรวจ</button>
+      </form>
+    </details>
+  </section>
+  {% endif %}
+
   {% for sh in fs.sheets %}
-  <section class="panel">
+  {% set hd = (sh.sheet.header if sh.sheet and sh.sheet.header else {}) %}
+  <section class="panel" id="sheet-{{ loop.index }}">
     <div class="area-head" style="margin-top:0"><h2>{{ sh.area_type }}</h2>
-      <span class="muted">{{ sh.got|num }} / {{ sh.max|num }}{% if sh.pct is not none %} ({{ sh.pct|num }}%){% endif %}{% if sh.sheet %}, กรรมการบันทึกล่าสุด {{ sh.sheet.updated_by }} {{ sh.sheet.updated_at|dt }}{% endif %}</span></div>
+      <span class="muted">{{ sh.got|num }} / {{ sh.max|num }}{% if sh.pct is not none %} ({{ sh.pct|num }}%){% endif %}{% if sh.sheet %}, บันทึกล่าสุด {{ sh.sheet.updated_by }} {{ sh.sheet.updated_at|dt }}{% endif %}</span></div>
+    {% if sh.meta and sh.meta.title %}<p class="muted" style="margin:0 0 8px">{{ sh.meta.title }}</p>{% endif %}
+
+    <div class="table-wrap"><table class="sheet-sum">
+      <tr><th>หมวด / Category</th><th class="r">จำนวนข้อ</th><th class="r">คะแนนเต็ม</th><th class="r">คะแนนได้</th><th class="r">ร้อยละ</th><th>สถานะ</th></tr>
+      {% for c in sh.cats %}
+      <tr><td>{{ c.name }}</td><td class="r">{{ c.n }}</td><td class="r">{{ c.full|num }}</td><td class="r">{{ c.got|num }}</td>
+        <td class="r">{{ c.pct|num if c.pct is not none else '-' }}{{ '%' if c.pct is not none }}</td>
+        <td>{% if c.done %}<span class="st-{{ c.level }}">{{ c.status }}</span>{% else %}<span class="chip chip-pending">{{ c.status }}</span>{% endif %}</td></tr>
+      {% endfor %}
+      <tr class="sheet-total"><td><b>รวม / Total</b></td><td class="r"><b>{{ sh['items']|length }}</b></td><td class="r"><b>{{ sh.full|num }}</b></td><td class="r"><b>{{ sh.got|num }}</b></td>
+        <td class="r"><b>{{ sh.pct|num if sh.pct is not none else '-' }}{{ '%' if sh.pct is not none }}</b></td>
+        <td>{% if sh.done %}<b class="st-{{ sh.level }}">{{ sh.status }}</b>{% else %}<span class="chip chip-pending">{{ (sh.meta or {}).pending_label or 'รอประเมิน' }}</span>{% endif %}</td></tr>
+    </table></div>
+    <p class="muted" style="margin:6px 0 12px">เกณฑ์สถานะของแบบนี้: {{ sh.bands }}{% if not sh.done %} (ร้อยละตอนนี้คิดจากข้อที่มีผลแล้ว){% endif %}</p>
+
     <form method="post" action="/sheet/save">
       <input type="hidden" name="round_id" value="{{ rnd.id }}"><input type="hidden" name="dept_id" value="{{ dept.id }}"><input type="hidden" name="area_type" value="{{ sh.area_type }}">
+      {% if editable %}
+      <div class="grid-3 no-print">
+        <label class="field"><span>ผู้ตรวจ / Evaluator</span><input type="text" name="h_evaluator" maxlength="120" value="{{ hd.evaluator or '' }}"></label>
+        <label class="field"><span>พื้นที่ / Area</span><input type="text" name="h_area" maxlength="120" value="{{ hd.area or '' }}"></label>
+        <label class="field"><span>วันที่ตรวจ / Date</span><input type="date" name="h_date" value="{{ hd.date or '' }}"></label>
+      </div>
+      {% elif hd %}<p class="muted">ผู้ตรวจ {{ hd.evaluator or '-' }}, พื้นที่ {{ hd.area or '-' }}, วันที่ {{ hd.date or '-' }}</p>{% endif %}
       <div class="table-wrap"><table class="sheet">
         <tr><th>ข้อ</th><th>หัวข้อตรวจ</th><th>ผู้ประเมิน</th><th class="r">คะแนน</th></tr>
         {% set ns = namespace(cat='') %}
@@ -60,30 +109,45 @@
                 {% if it.note %}<br><span class="muted">สิ่งที่พบ: {{ it.note }}</span>{% endif %}
               {% endif %}
             {% else %}
-              {% if it.value is not none %}<br><span class="muted">ใกล้เคียงระดับ {{ it.value|round|int }}: {{ it.levels[(it.value|round|int) - 1] }}</span>{% else %}<br><span class="muted">ยังไม่มีภาพที่ประเมินข้อนี้ได้</span>{% endif %}
+              {% if it.ai_value is not none %}<br><span class="muted">AI จากภาพ ใกล้เคียงระดับ {{ it.ai_value|round|int }}: {{ it.levels[(it.ai_value|round|int) - 1] }}</span>{% else %}<br><span class="muted">ยังไม่มีภาพที่ AI ประเมินข้อนี้ได้</span>{% endif %}
+              {% if editable %}
+              <details class="override"{{ ' open' if it.by == 'committee' }}>
+                <summary class="muted">กรรมการให้คะแนนข้อนี้เอง (แทนค่าของ AI)</summary>
+                <div class="levels-pick">
+                  {% for lv in (4, 3, 2, 1) %}
+                  <label class="lv-opt"><input type="radio" name="score_{{ it.code }}" value="{{ lv }}"{{ ' checked' if it.by == 'committee' and it.value == lv }}>
+                    <span><b>{{ lv }} {{ levels[lv] }}</b> {{ it.levels[lv - 1] }}</span></label>
+                  {% endfor %}
+                  <label class="lv-opt"><input type="radio" name="score_{{ it.code }}" value=""{{ ' checked' if it.by != 'committee' }}><span class="muted">ใช้ค่าจาก AI</span></label>
+                </div>
+                <label class="field" style="margin-top:6px"><span>สิ่งที่พบ <em>บังคับเมื่อได้ 1 หรือ 2</em></span><input type="text" name="note_{{ it.code }}" value="{{ it.note }}" maxlength="600"></label>
+              </details>
+              {% elif it.note %}<br><span class="muted">สิ่งที่พบ: {{ it.note }}</span>{% endif %}
             {% endif %}
           </td>
-          <td>{% if it.source == 'audit' %}<span class="chip chip-pending">กรรมการในพื้นที่</span>{% else %}<span class="chip chip-plain">AI จากภาพ {{ it.n }} ภาพ</span>{% endif %}</td>
+          <td>{% if it.source == 'audit' %}<span class="chip chip-pending">กรรมการในพื้นที่</span>
+            {% elif it.by == 'committee' %}<span class="chip chip-done">กรรมการ{% if it.ai_value is not none %} (AI {{ it.ai_value|num }}){% endif %}</span>
+            {% else %}<span class="chip chip-plain">AI จากภาพ {{ it.n }} ภาพ</span>{% endif %}</td>
           <td class="r">{% if it.value is not none %}<b>{{ it.value|num }}</b><span class="of4"> / 4</span>{% else %}-{% endif %}</td>
         </tr>
         {% endfor %}
         <tr class="sheet-total"><td colspan="3"><b>รวม {{ sh.area_type }}</b>{% if sh.max < sh.full %} <span class="muted">(มีผลแล้ว {{ (sh.max / 4)|int }} จาก {{ (sh.full / 4)|int }} ข้อ)</span>{% endif %}</td><td class="r"><b>{{ sh.got|num }} / {{ sh.max|num }}</b></td></tr>
       </table></div>
-      {% if editable %}<button class="btn primary" style="margin-top:10px">บันทึกแบบตรวจของ{{ sh.area_type }}</button>{% endif %}
+      {% if editable %}<button class="btn primary no-print" style="margin-top:10px">บันทึกแบบตรวจของ{{ sh.area_type }}</button>{% endif %}
     </form>
   </section>
   {% else %}
-  <div class="empty"><h2>แผนกนี้ยังไม่มีประเภทพื้นที่ที่ใช้แบบประเมิน</h2><p>กำหนดประเภทพื้นที่ให้จุดตรวจของแผนกที่หน้า จุดตรวจ หรือเลือกประเภทพื้นที่ด้านล่าง</p></div>
+  <div class="empty"><h2>แผนกนี้ยังไม่มีแบบประเมิน</h2><p>ผู้ดูแลเลือกแบบประเมินของแผนกที่หน้า จัดการ > แบบประเมิน 4 ระดับ (ตาราง แผนกและแบบประเมินที่ใช้) หรือเลือกแบบด้านล่าง</p></div>
   {% endfor %}
 
-  {% if editable %}
+  {% if editable and (all_types|reject('in', types)|list) %}
   <form method="get" class="panel no-print">
     <input type="hidden" name="round" value="{{ rnd.id }}"><input type="hidden" name="dept" value="{{ dept.id }}">
-    <label class="field"><span>เพิ่มแบบตรวจของประเภทพื้นที่อื่นให้แผนกนี้ <em>เช่น แผนกที่ดูแลทั้งคลังและสำนักงาน</em></span><select name="type">{% for t in all_types if t not in types %}<option value="{{ t }}">{{ t }}</option>{% endfor %}</select></label>
+    <label class="field"><span>เพิ่มแบบตรวจของแบบประเมินอื่นให้แผนกนี้ในรอบนี้</span><select name="type">{% for t in all_types if t not in types %}<option value="{{ t }}">{{ t }}</option>{% endfor %}</select></label>
     <button class="btn small" style="margin-top:8px">เปิดแบบตรวจ</button>
   </form>
   {% endif %}
-  <p class="muted no-print">ข้อที่ AI ประเมินจากภาพใช้ค่าเฉลี่ยของทุกภาพที่นับคะแนนของประเภทพื้นที่นั้นในรอบนี้ ถ้าไม่เห็นด้วยกับข้อใด ให้ปรับที่ภาพนั้น (หน้าภาพ ส่วน สำหรับกรรมการ)</p>
+  <p class="muted no-print">ข้อที่ AI ประเมินจากภาพใช้ค่าเฉลี่ยของทุกภาพที่นับคะแนนของแบบนั้นในรอบนี้ กรรมการให้คะแนนเองแทนได้ทีละข้อ หรือปรับผลที่ภาพนั้น (หน้าภาพ ส่วน สำหรับกรรมการ)</p>
 </div>
 {% endif %}
 {% endif %}

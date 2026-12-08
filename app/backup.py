@@ -269,13 +269,14 @@ def actions_csv(db, dept_id: int = 0) -> bytes:
     if dept_id:
         q = q.filter(Action.department_id == dept_id)
     rows = [["เลขที่งาน", "แผนก", "จุดตรวจ", "งานแก้ไข", "ระดับ", "ผู้รับผิดชอบ", "กำหนดเสร็จ", "สถานะ", "สร้างเมื่อ", "สร้างโดย",
-             "ปิดเมื่อ", "ปิดโดย", "หมายเหตุการปิด", "ภาพที่พบ", "รหัสข้อ", "ภาพหลังแก้ไข", "สาเหตุที่แท้จริง", "การแก้ไขถาวร"]]
+             "ปิดเมื่อ", "ปิดโดย", "หมายเหตุการปิด", "ภาพที่พบ", "รหัสข้อ", "ภาพหลังแก้ไข", "สาเหตุที่แท้จริง", "การแก้ไขถาวร", "5 Why", "หลักฐาน", "ตรวจยืนยันโดย", "ตรวจยืนยันเมื่อ"]]
     for a in q.order_by(Action.status.desc(), Action.due_date, Action.id).all():
         rows.append([a.id, a.department.name, a.area_name, a.title, "บกพร่องมาก" if a.severity == "major" else "บกพร่องเล็กน้อย",
                      a.pic or "", f_date(a.due_date) if a.due_date else "", "เปิดอยู่" if a.status == "open" else "ปิดแล้ว",
                      f_dt(a.created_at), a.created_by or "", f_dt(a.closed_at) if a.closed_at else "", a.closed_by or "",
                      a.close_note or "", a.photo_id or "", a.check_code or "", a.after_photo_id or "",
-                     a.root_cause or "", a.fix_plan or ""])
+                     a.root_cause or "", a.fix_plan or "", " > ".join(w for w in (a.whys or []) if w),
+                     a.evidence or "", a.verified_by or "", f_dt(a.verified_at) if a.verified_at else ""])
     return _csv(rows)
 
 

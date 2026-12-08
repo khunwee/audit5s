@@ -56,6 +56,7 @@ class Department(Base):
     name_en = Column(String(120), default="")           # ชื่อภาษาอังกฤษ ใช้บนจอแสดงผลและหน้าจอภาษาอังกฤษ
     cam_schedule = Column(JSON, nullable=True)          # ตารางเวลาถ่ายอัตโนมัติของกล้องในแผนกนี้ (ว่าง = ใช้ค่ากลาง)
     group_name = Column(String(60), default="")         # กลุ่มสำหรับจัดอันดับแยกกลุ่ม เช่น ผลิต สนับสนุน สำนักงาน
+    form_keys = Column(JSON, nullable=True)             # แบบประเมิน 4 ระดับที่แผนกนี้ต้องถูกตรวจ (รหัสแบบ เช่น ["OF", "CT", "SR"])
 
 
 
@@ -142,6 +143,11 @@ class Action(Base):
     after_photo_id = Column(Integer, nullable=True)
     root_cause = Column(Text, default="")          # สาเหตุที่แท้จริง (แบบประเมินกำหนดให้ระบุเมื่อได้คะแนน 1 หรือ 2)
     fix_plan = Column(Text, default="")            # การแก้ไขถาวร / ป้องกันการเกิดซ้ำ
+    whys = Column(JSON, nullable=True)             # 5 Why Analysis: ทำไม 1-5 (สาเหตุที่แท้จริงคือข้อสุดท้าย)
+    evidence = Column(Text, default="")            # หลักฐานการแก้ไข (Evidence) นอกเหนือจากภาพหลังแก้ไข
+    verified_by = Column(String(120), default="")  # ผู้ตรวจยืนยันผลการแก้ไข (Verify)
+    verified_at = Column(DateTime, nullable=True)
+    verify_note = Column(Text, default="")
     department = relationship("Department", lazy="joined")
 
 
@@ -163,6 +169,7 @@ class Round(Base):
     mode = Column(String(12), default="level")   # level = AI เลือกระดับ 0-4 ต่อเกณฑ์ | checklist = ตรวจทีละข้อ ระบบคิดคะแนน
     checklist = Column(JSON, nullable=True)      # สำเนารายการตรวจของรอบ
     rule_rev = Column(Integer, default=0)        # เลขฉบับของเกณฑ์ที่รอบนี้ใช้
+    form_meta = Column(JSON, nullable=True)      # สำเนาเกณฑ์สถานะของแบบประเมินแต่ละแบบ ณ วันสร้างรอบ {รหัสแบบ: {...}}
 
 
 class Photo(Base):
@@ -274,6 +281,7 @@ class AreaAudit(Base):
     notes = Column(JSON, nullable=True)
     updated_by = Column(String(120), default="")
     updated_at = Column(DateTime, default=now)
+    header = Column(JSON, nullable=True)          # ส่วนหัวของแบบตรวจ: ผู้ตรวจ พื้นที่ วันที่ตรวจ
 
     __table_args__ = (Index("ux_area_audit", "round_id", "department_id", "area_type", unique=True),)
 
@@ -461,6 +469,12 @@ def checklist_snapshot(db) -> list:
                  area_id=k.area_id, zone=list(k.zone) if k.zone else None, allow_na=bool(k.allow_na),
                  text_en=k.text_en or "", scale=int(k.scale or 3), levels=list(k.levels or [])[:4] if (k.scale or 3) == 4 else [],
                  source=k.source or "photo", form=k.form or "") for k in rows]
+
+
+def form_meta_snapshot(db=None) -> dict:
+    """เกณฑ์สถานะของแบบประเมินทุกแบบ ณ ตอนนี้ เก็บไว้กับรอบที่สร้างใหม่ (รอบเดิมไม่เปลี่ยนเมื่อแก้เกณฑ์)"""
+    from . import forms
+    return forms.meta_all()
 
 
 def _migrate_columns():

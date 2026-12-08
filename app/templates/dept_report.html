@@ -17,7 +17,7 @@
       <dl class="facts">
         {% if show_rank %}<div><dt>อันดับ</dt><dd>{{ row.rank if row and row.rank else 'ยังไม่จัด' }}</dd></div>{% endif %}
         <div><dt>ภาพที่นับคะแนน</dt><dd>{{ row.scored if row else 0 }} / ขั้นต่ำ {{ rnd.min_photos }}</dd></div>
-        {% if row and row.form %}<div><dt>ผลตามแบบประเมิน</dt><dd>{{ form_status(row.avg) or '-' }} ({{ row.form.got|num }} / {{ row.form.max|num }})</dd></div>
+        {% if row and row.form %}<div><dt>ผลตามแบบประเมิน</dt><dd>{{ row.form.status or '-' }} ({{ row.form.got|num }} / {{ row.form.max|num }})</dd></div>
         <div><dt>แบบตรวจในพื้นที่</dt><dd><a href="/sheet?round={{ rnd.id }}&dept={{ dept.id }}">{{ 'ยังขาด ' ~ row.sheet_missing ~ ' ข้อ' if row.sheet_missing else 'ครบแล้ว' }}</a></dd></div>{% endif %}
         {% if row and row.areas_required %}<div><dt>จุดตรวจบังคับ</dt><dd>{{ row.areas_covered }} / {{ row.areas_required }}</dd></div>{% endif %}
         {% if row and (row.verified or row.unverified) %}<div><dt>ยืนยันผลแล้ว</dt><dd>{{ row.verified }} / {{ row.verified + row.unverified }}</dd></div>{% endif %}

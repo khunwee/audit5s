@@ -76,6 +76,42 @@ def create_for_sheet(db, sheet, items: list, user, s: dict) -> int:
     return len(made)
 
 
+def _parse_due(text: str):
+    from datetime import date, datetime
+    t = (text or "").strip()
+    for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y", "%Y/%m/%d"):
+        try:
+            d = datetime.strptime(t[:10], fmt).date()
+            return d.replace(year=d.year - 543) if d.year > 2400 else d     # ปี พ.ศ.
+        except ValueError:
+            continue
+    return None
+
+
+def create_from_plan(db, rnd, dept, area_type: str, rows: list, user, s: dict) -> int:
+    """แถวในแผ่น Action Plan ของไฟล์แบบตรวจ (Finding / Root Cause / Permanent Action / PIC / Due Date / Evidence) เป็นงานแก้ไข
+
+    ไม่สร้างซ้ำถ้ามีงานแก้ไขของแผนกในรอบเดียวกันที่หัวข้อเดียวกันอยู่แล้ว
+    """
+    who = user if isinstance(user, str) else (user.full_name or user.username)
+    have = {(x.title or "").strip().lower() for x in db.query(Action).filter(Action.round_id == rnd.id,
+                                                                             Action.department_id == dept.id).all()}
+    made = 0
+    for r in rows or []:
+        title = (r.get("finding") or "").strip()[:400]
+        if not title or title.lower() in have:
+            continue
+        have.add(title.lower())
+        due = _parse_due(r.get("due")) or today() + timedelta(days=max(0, int(s.get("action_due_days", 7))))
+        db.add(Action(round_id=rnd.id, department_id=dept.id, area_name=area_type, photo_id=None, check_code="",
+                      severity="minor", title=title, detail=f"จากแผ่น Action Plan ของแบบตรวจ {area_type}"[:2000],
+                      pic=(r.get("pic") or "")[:120], due_date=due, created_by=who,
+                      root_cause=(r.get("root_cause") or "")[:2000], fix_plan=(r.get("action") or "")[:2000],
+                      evidence=(r.get("evidence") or "")[:2000]))
+        made += 1
+    return made
+
+
 def needs_evidence(db, act: Action) -> bool:
     """งานแก้ไขของรอบที่ใช้แบบประเมินของโรงงาน: ต้องระบุสาเหตุและการแก้ไขถาวรก่อนปิด"""
     from . import rules

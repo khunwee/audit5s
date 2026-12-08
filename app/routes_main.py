@@ -1,4 +1,5 @@
 """หน้าสำหรับผู้ใช้ทุกคน: เข้าสู่ระบบ ถ่ายและส่งภาพ ดูผล อันดับ รายงาน ส่งออก และจุดรับภาพจากกล้อง"""
+import io
 import time
 
 from sqlalchemy import and_, case, or_
@@ -436,6 +437,23 @@ def actions_page(request: Request, dept: int = 0, status: str = "open", user=Dep
                   today=day, mine=dept_ids(user), can_score=can(user, "score"))
 
 
+def _apply_rca(act: Action, form) -> None:
+    """5 Why / สาเหตุที่แท้จริง / การแก้ไขถาวร / หลักฐาน จากแบบฟอร์มงานแก้ไข (ช่องที่ไม่ได้ส่งมาไม่ถูกแตะ)"""
+    if any(f"why_{i}" in form for i in range(1, 6)):
+        whys = [(form.get(f"why_{i}") or "").strip()[:300] for i in range(1, 6)]
+        while whys and not whys[-1]:
+            whys.pop()
+        act.whys = whys or None
+    if "root_cause" in form:
+        act.root_cause = (form.get("root_cause") or "").strip()[:1000]
+    if not (act.root_cause or "").strip() and act.whys:
+        act.root_cause = next((w for w in reversed(act.whys) if w), "")[:1000]
+    if "fix_plan" in form:
+        act.fix_plan = (form.get("fix_plan") or "").strip()[:1000]
+    if "evidence" in form:
+        act.evidence = (form.get("evidence") or "").strip()[:1000]
+
+
 @router.post("/actions/save")
 def action_save(request: Request, form=Depends(form_data), user=Depends(current_user), db=Depends(get_db)):
     from datetime import date as _date
@@ -456,10 +474,7 @@ def action_save(request: Request, form=Depends(form_data), user=Depends(current_
         return RedirectResponse(request.headers.get("referer") or "/actions", 303)
     act.title = title
     act.pic = (form.get("pic") or "").strip()[:120]
-    if "root_cause" in form:
-        act.root_cause = (form.get("root_cause") or "").strip()[:1000]
-    if "fix_plan" in form:
-        act.fix_plan = (form.get("fix_plan") or "").strip()[:1000]
+    _apply_rca(act, form)
     try:
         act.due_date = _date.fromisoformat(form.get("due_date")) if form.get("due_date") else act.due_date
     except ValueError:
@@ -482,10 +497,7 @@ def action_change(aid: int, what: str, request: Request, form=Depends(form_data)
         raise HTTPException(403, "งานแก้ไขนี้เป็นของแผนกอื่น")
     if what == "close":
         note = (form.get("note") or "").strip()[:1000]
-        if "root_cause" in form:
-            act.root_cause = (form.get("root_cause") or "").strip()[:1000]
-        if "fix_plan" in form:
-            act.fix_plan = (form.get("fix_plan") or "").strip()[:1000]
+        _apply_rca(act, form)
         strict = act_mod.needs_evidence(db, act)
         has_after = bool(act.after_photo_id) or (act.photo_id and db.query(Photo).filter(
             Photo.after_of == act.photo_id, Photo.status == "done").count() > 0)
@@ -503,12 +515,50 @@ def action_change(aid: int, what: str, request: Request, form=Depends(form_data)
         if not can(user, "score"):
             raise HTTPException(403, "การเปิดงานที่ปิดแล้วต้องมีสิทธิ์ยืนยันผล")
         act.status, act.closed_at, act.closed_by = "open", None, ""
+        act.verified_by, act.verified_at, act.verify_note = "", None, ""
         log(db, user, "reopen_action", f"งาน {act.id} {act.area_name}")
         flash(request, "เปิดงานแก้ไขอีกครั้ง")
+    elif what == "verify":
+        if not can(user, "score"):
+            raise HTTPException(403, "การตรวจยืนยันผลการแก้ไขต้องมีสิทธิ์ยืนยันผล")
+        if act.status != "done":
+            flash(request, "ตรวจยืนยันได้เมื่อแผนกปิดงานแล้ว", "err")
+        else:
+            act.verified_by, act.verified_at = user.full_name or user.username, now()
+            act.verify_note = (form.get("verify_note") or "").strip()[:1000]
+            log(db, user, "verify_action", f"งาน {act.id} {act.area_name}: {act.verify_note[:200]}")
+            flash(request, "ตรวจยืนยันผลการแก้ไขแล้ว")
     else:
         raise HTTPException(404, "ไม่รู้จักคำสั่งนี้")
     db.commit()
     return RedirectResponse(request.headers.get("referer") or "/actions", 303)
+
+
+@router.get("/actions/plan", response_class=HTMLResponse)
+def action_plan(request: Request, round: int = 0, dept: int = 0, user=Depends(current_user), db=Depends(get_db)):
+    """5S Finding / Corrective Action Plan ของแผนกในรอบหนึ่ง ในรูปแบบตารางเดียวกับแผ่น Action Plan ของไฟล์ Excel"""
+    s = settings_store.load()
+    rounds = db.query(Round).filter(Round.status != "planned").order_by(Round.id.desc()).all()
+    rnd = db.get(Round, round) if round else (rounds[0] if rounds else None)
+    depts = db.query(Department).filter(Department.active.is_(True)).order_by(Department.name).all()
+    if not can_view_dept(user, -1, s):
+        depts = [d for d in depts if d.id in dept_ids(user)]
+        if dept not in dept_ids(user):
+            dept = depts[0].id if len(depts) == 1 else 0
+    d = next((x for x in depts if x.id == dept), None)
+    groups = []
+    if rnd and d:
+        acts = (db.query(Action).filter(Action.round_id == rnd.id, Action.department_id == d.id)
+                .order_by(Action.id).all())
+        by = {}
+        for a in acts:
+            p = db.get(Photo, a.photo_id) if a.photo_id else None
+            key = (p.area_type if p else a.area_name) or "-"
+            by.setdefault(key, []).append(dict(a=a, photo=p))
+        groups = sorted(by.items())
+    return render(request, "action_plan.html", user, db, rounds=rounds, rnd=rnd, depts=depts, dept=d, groups=groups,
+                  today=act_mod.today(), can_score=can(user, "score"),
+                  editable=bool(d and (can(user, "score") or d.id in dept_ids(user))))
 
 
 @router.get("/actions.csv")
@@ -569,7 +619,8 @@ def _sheet_context(db, rnd: Round, dept: Department, extra_type: str, s: dict) -
         types.append(extra_type)
     sheets = {x.area_type: x for x in db.query(AreaAudit).filter(AreaAudit.round_id == rnd.id,
                                                                 AreaAudit.department_id == dept.id).all()}
-    fs = scoring.form_stats(st["_scored"], sheets, rnd.checklist or [], rnd.rubric or [], types)
+    from . import forms as forms_mod
+    fs = scoring.form_stats(st["_scored"], sheets, rnd.checklist or [], rnd.rubric or [], types, forms_mod.round_meta(rnd))
     all_types = []
     for k in rnd.checklist or []:
         for t in (k.get("types") or []) if rules.is_scale4(k) else []:
@@ -601,30 +652,42 @@ def sheet_page(request: Request, round: int = 0, dept: int = 0, type: str = "", 
                   levels=rules.SCORE_WORDS, **ctx)
 
 
+def _sheet_target(rnd, dept, area_type="") -> str:
+    from urllib.parse import quote
+    return f"/sheet?round={rnd.id}&dept={dept.id}" + (f"&type={quote(area_type)}" if area_type else "")
+
+
+def _sheet_row(db, rnd, dept, area_type):
+    sheet = (db.query(AreaAudit).filter(AreaAudit.round_id == rnd.id, AreaAudit.department_id == dept.id,
+                                        AreaAudit.area_type == area_type).first())
+    if sheet is None:
+        sheet = AreaAudit(round_id=rnd.id, department_id=dept.id, area_type=area_type, scores={}, notes={}, header={})
+        db.add(sheet)
+    return sheet
+
+
 @router.post("/sheet/save")
 def sheet_save(request: Request, form=Depends(form_data), user=Depends(need("score")), db=Depends(get_db)):
+    """บันทึกแบบตรวจในพื้นที่ของหนึ่งแบบ: ข้อของกรรมการ (บังคับให้ครบ) และข้อจากภาพที่กรรมการให้คะแนนเองแทนค่าของ AI"""
     rnd = db.get(Round, int(form.get("round_id") or 0))
     dept = db.get(Department, int(form.get("dept_id") or 0))
     area_type = (form.get("area_type") or "").strip()[:60]
     if rnd is None or dept is None or not rules.is_form(rnd.checklist):
         raise HTTPException(404, "ไม่พบรอบการตรวจหรือแผนกนี้")
-    from urllib.parse import quote
-    target = f"/sheet?round={rnd.id}&dept={dept.id}&type={quote(area_type)}"
+    target = _sheet_target(rnd, dept, area_type)
     if rnd.status != "open" and user.role != "admin":
         flash(request, "รอบนี้ปิดแล้ว แก้แบบตรวจในพื้นที่ได้เฉพาะผู้ดูแลระบบ", "err")
         return RedirectResponse(target, 303)
-    items = rules.form_items(rnd.checklist or [], rnd.rubric or [], area_type, source="audit")
+    items = rules.form_items(rnd.checklist or [], rnd.rubric or [], area_type)
     if not items:
-        flash(request, "ประเภทพื้นที่นี้ไม่มีข้อที่กรรมการต้องประเมิน", "err")
+        flash(request, "ประเภทพื้นที่นี้ไม่มีแบบประเมินในรอบนี้", "err")
         return RedirectResponse(target, 303)
-    sheet = (db.query(AreaAudit).filter(AreaAudit.round_id == rnd.id, AreaAudit.department_id == dept.id,
-                                        AreaAudit.area_type == area_type).first())
-    if sheet is None:
-        sheet = AreaAudit(round_id=rnd.id, department_id=dept.id, area_type=area_type, scores={}, notes={})
-        db.add(sheet)
+    sheet = _sheet_row(db, rnd, dept, area_type)
     scores, notes = dict(sheet.scores or {}), dict(sheet.notes or {})
     changed = []
     for k in items:
+        if f"score_{k['code']}" not in form and (k.get("source") or "photo") != "audit":
+            continue                                   # ข้อจากภาพที่หน้าไม่ได้ส่งมา: ไม่แตะคะแนนเดิม
         v = (form.get(f"score_{k['code']}") or "").strip()
         note = (form.get(f"note_{k['code']}") or "").strip()[:600]
         new = int(v) if v in ("1", "2", "3", "4") else None
@@ -642,16 +705,213 @@ def sheet_save(request: Request, form=Depends(form_data), user=Depends(need("sco
             notes[k["code"]] = note
         else:
             notes.pop(k["code"], None)
-    sheet.scores, sheet.notes = scores, notes
+    header = dict(sheet.header or {})
+    for key in ("evaluator", "area", "date"):
+        if f"h_{key}" in form:
+            header[key] = (form.get(f"h_{key}") or "").strip()[:120]
+    sheet.scores, sheet.notes, sheet.header = scores, notes, header
     sheet.updated_by, sheet.updated_at = user.full_name or user.username, now()
     db.flush()
     made = act_mod.create_for_sheet(db, sheet, items, user, settings_store.load()) if settings_store.load().get("auto_actions", True) else 0
     log(db, user, "save_sheet", f"{rnd.name} / {dept.name} / {area_type}: {', '.join(changed) or 'ไม่มีข้อที่เปลี่ยน'}")
     db.commit()
-    left = sum(1 for k in items if k["code"] not in scores)
+    left = sum(1 for k in items if (k.get("source") or "photo") == "audit" and k["code"] not in scores)
     flash(request, "บันทึกแบบตรวจในพื้นที่แล้ว" + (f" สร้างงานแก้ไข {made} งาน" if made else "")
           + (f" ยังเหลือ {left} ข้อที่ยังไม่ให้คะแนน" if left else ""))
     return RedirectResponse(target, 303)
+
+
+def _round_forms(rnd) -> dict:
+    """{ประเภทพื้นที่: dict(key, items, meta)} ของแบบประเมินในรอบนี้"""
+    from . import forms as forms_mod
+    snap = forms_mod.round_meta(rnd)
+    cur = forms_mod.meta_all()
+    out = {}
+    for k in rnd.checklist or []:
+        if not (rules.is_scale4(k) and k.get("form")):
+            continue
+        t = (k.get("types") or [""])[0]
+        e = out.setdefault(t, dict(key=k["form"], items=[], meta=snap.get(t) or None,
+                                   title=(snap.get(t) or cur.get(k["form"]) or {}).get("title", ""),
+                                   prefix=(snap.get(t) or cur.get(k["form"]) or {}).get("prefix", "")))
+        e["items"].append(k)
+    return out
+
+
+def _norm(t) -> str:
+    return " ".join(str(t or "").lower().split())
+
+
+def _match_form(parsed: dict, rforms: dict, prefer: list) -> str:
+    """หาประเภทพื้นที่ในรอบที่ตรงกับแบบในไฟล์: ชื่อแบบตรงกัน หรือหัวข้อตรวจตรงกันอย่างน้อย 10 จาก 15 ข้อ"""
+    title = _norm(parsed["title"])
+    for t, f in rforms.items():
+        if title and _norm(f["title"]) == title:
+            return t
+    best, score = "", 0
+    texts = {x["no"]: _norm(x["text"]) for x in parsed["items"]}
+    for t, f in rforms.items():
+        hit = sum(1 for k in f["items"] if texts.get(k["code"][len(k["form"]):]) == _norm(k["text"]))
+        hit += 0.5 if t in prefer else 0
+        if hit > score:
+            best, score = t, hit
+    return best if score >= 10 else ""
+
+
+@router.post("/sheet/import")
+def sheet_import(request: Request, form=Depends(form_data), user=Depends(need("score")), db=Depends(get_db)):
+    """อัปโหลดแบบตรวจที่กรอกแล้ว (ไฟล์ Excel ของโรงงานหรือไฟล์ที่ดาวน์โหลดจากหน้านี้) เข้าเป็นคะแนนของแผนก"""
+    from . import forms as forms_mod
+    rnd = db.get(Round, int(form.get("round_id") or 0))
+    dept = db.get(Department, int(form.get("dept_id") or 0))
+    if rnd is None or dept is None or not rules.is_form(rnd.checklist):
+        raise HTTPException(404, "ไม่พบรอบการตรวจหรือแผนกนี้")
+    target = _sheet_target(rnd, dept)
+    if rnd.status != "open" and user.role != "admin":
+        flash(request, "รอบนี้ปิดแล้ว นำเข้าแบบตรวจได้เฉพาะผู้ดูแลระบบ", "err")
+        return RedirectResponse(target, 303)
+    file = form.get("file")
+    if file is None or not hasattr(file, "file"):
+        flash(request, "เลือกไฟล์ Excel ของแบบตรวจที่กรอกคะแนนแล้ว", "err")
+        return RedirectResponse(target, 303)
+    data = file.file.read(15 * 1024 * 1024 + 1)
+    if len(data) > 15 * 1024 * 1024:
+        flash(request, "ไฟล์ใหญ่เกิน 15 MB", "err")
+        return RedirectResponse(target, 303)
+    try:
+        parsed = forms_mod.parse_xlsx(io.BytesIO(data))
+    except ValueError as e:
+        flash(request, str(e), "err")
+        return RedirectResponse(target, 303)
+    use_photo = form.get("use_photo") == "1"
+    rforms = _round_forms(rnd)
+    photos_ = db.query(Photo).filter(Photo.round_id == rnd.id, Photo.department_id == dept.id).all()
+    prefer = scoring.dept_form_types(db, rnd, dept.id, photos_)
+    s = settings_store.load()
+    done, skipped, acts = [], [], 0
+    for x in parsed:
+        t = _match_form(x, rforms, prefer)
+        if not t:
+            skipped.append(x["title"])
+            continue
+        f = rforms[t]
+        sheet = _sheet_row(db, rnd, dept, t)
+        scores, notes = dict(sheet.scores or {}), dict(sheet.notes or {})
+        n = 0
+        for k in f["items"]:
+            no = k["code"][len(k["form"]):]
+            v = x["scores"].get(no)
+            if v is None or ((k.get("source") or "photo") != "audit" and not use_photo):
+                continue
+            scores[k["code"]], n = v, n + 1
+            note = x["comments"].get(no, "")
+            if note:
+                notes[k["code"]] = note
+            elif v <= 2 and not notes.get(k["code"]):
+                notes[k["code"]] = f"จากไฟล์แบบตรวจ {file.filename or ''} ได้ระดับ {v}".strip()
+        sheet.scores, sheet.notes = scores, notes
+        sheet.header = {**(sheet.header or {}), **{kk: vv for kk, vv in x["header"].items() if kk in ("evaluator", "area", "date")}}
+        sheet.updated_by, sheet.updated_at = user.full_name or user.username, now()
+        db.flush()
+        if s.get("auto_actions", True):
+            act_mod.create_for_sheet(db, sheet, f["items"], user, s)
+        acts += act_mod.create_from_plan(db, rnd, dept, t, x["actions"], user, s)
+        done.append(f"{t} {n} ข้อ")
+    if not done:
+        db.rollback()
+        flash(request, "ไม่พบแบบในไฟล์ที่ตรงกับแบบประเมินของรอบนี้: " + ", ".join(skipped), "err")
+        return RedirectResponse(target, 303)
+    log(db, user, "import_sheet", f"{rnd.name} / {dept.name} จากไฟล์ {file.filename}: {', '.join(done)}"
+        + (f" งานแก้ไขจาก Action Plan {acts} งาน" if acts else ""))
+    db.commit()
+    flash(request, "นำเข้าคะแนนจากไฟล์แล้ว: " + ", ".join(done) + (f", เพิ่มงานแก้ไขจาก Action Plan {acts} งาน" if acts else "")
+          + (f" (ข้ามแบบที่ไม่อยู่ในรอบนี้: {', '.join(skipped)})" if skipped else "")
+          + ("" if use_photo else " คะแนนของข้อที่ AI ประเมินจากภาพไม่ถูกแทน"))
+    return RedirectResponse(target, 303)
+
+
+def _plan_rows(db, rnd, dept_id, area_type) -> list:
+    rows = []
+    for a in (db.query(Action).filter(Action.round_id == rnd.id, Action.department_id == dept_id)
+              .order_by(Action.id).all()):
+        if a.photo_id:
+            p = db.get(Photo, a.photo_id)
+            if p is None or p.area_type != area_type:
+                continue
+        elif (a.area_name or "") != area_type:
+            continue
+        why = " > ".join(w for w in (a.whys or []) if w)
+        ev = [a.evidence or "", a.close_note or ""]
+        if a.after_photo_id:
+            ev.append(f"ภาพหลังแก้ไขเลขที่ {a.after_photo_id}")
+        if a.verified_by:
+            ev.append(f"ตรวจยืนยันโดย {a.verified_by} {a.verified_at.strftime('%d/%m/%Y') if a.verified_at else ''}".strip())
+        rows.append(dict(finding=(a.title + (f" ({a.check_code})" if a.check_code else "")),
+                         root_cause=" / ".join(x for x in (why, a.root_cause or "") if x),
+                         action=a.fix_plan or "", pic=a.pic or "",
+                         due=a.due_date.strftime("%Y-%m-%d") if a.due_date else "",
+                         evidence="; ".join(x for x in ev if x) or ("เสร็จแล้ว" if a.status == "done" else "")))
+    return rows
+
+
+@router.get("/sheet/export.xlsx")
+def sheet_export(round: int = 0, dept: int = 0, user=Depends(current_user), db=Depends(get_db)):
+    """แบบตรวจของแผนกในรอบนี้เป็นไฟล์ Excel รูปแบบเดียวกับของโรงงาน (Audit Form / Summary / Action Plan)"""
+    from . import xlsx_forms
+    s = settings_store.load()
+    rnd, d = db.get(Round, round), db.get(Department, dept)
+    if rnd is None or d is None or not rules.is_form(rnd.checklist):
+        raise HTTPException(404, "ไม่พบรอบการตรวจหรือแผนกนี้")
+    if not can_view_dept(user, d.id, s):
+        raise HTTPException(403, "ดูได้เฉพาะแผนกของตัวเอง")
+    ctx = _sheet_context(db, rnd, d, "", s)
+    rforms = _round_forms(rnd)
+    sections = []
+    for sh in ctx["fs"]["sheets"]:
+        f = rforms.get(sh["area_type"])
+        if not f:
+            continue
+        form = xlsx_forms.form_from_checklist(f["items"], f["meta"], sh["area_type"])
+        values = {it["no"]: (int(r["value"] + 0.5) if r["value"] is not None else None)
+                  for it, r in zip(form["items"], sh["items"])}
+        notes = {}
+        for it, r in zip(form["items"], sh["items"]):
+            extra = "" if r["by"] != "ai" else f"AI จากภาพ {r['n']} ภาพ เฉลี่ย {r['value']:g}"
+            notes[it["no"]] = " / ".join(x for x in (r["note"], extra) if x)
+        hdr = dict((sh["sheet"].header or {}) if sh["sheet"] else {})
+        hdr.setdefault("dept", d.name)
+        hdr.setdefault("area", sh["area_type"])
+        sections.append(dict(form=form, meta=f["meta"], header=hdr, values=values, notes=notes, prefix=f["prefix"] or None,
+                             actions=_plan_rows(db, rnd, d.id, sh["area_type"])))
+    if not sections:
+        raise HTTPException(404, "แผนกนี้ยังไม่มีแบบประเมินในรอบนี้")
+    data = xlsx_forms.build_workbook(sections)
+    from urllib.parse import quote
+    name = f"5S_{d.code}_{rnd.id}.xlsx"
+    return Response(data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f"attachment; filename={name}; filename*=UTF-8''{quote(name)}"})
+
+
+@router.get("/sheet/template.xlsx")
+def sheet_template(key: str = "", user=Depends(current_user), db=Depends(get_db)):
+    """แบบฟอร์มเปล่าของแบบประเมินทุกแบบ (หรือแบบเดียว) สำหรับพิมพ์ไปตรวจหน้างาน"""
+    from . import forms as forms_mod, xlsx_forms
+    metas = forms_mod.meta_all()
+    sections = []
+    for f in forms_mod.summary(db):
+        if key and f["key"] != key.upper():
+            continue
+        items = [dict(code=k.code, form=k.form, text=k.text, text_en=k.text_en or "", levels=list(k.levels or []))
+                 for k in f["items"] if k.active]
+        m = metas.get(f["key"]) or {}
+        sections.append(dict(form=xlsx_forms.form_from_checklist(items, m, f["area_type"]), meta=m or None,
+                             header=dict(area=f["area_type"]), prefix=m.get("prefix") or f["key"]))
+    if not sections:
+        raise HTTPException(404, "ยังไม่ได้ติดตั้งแบบประเมิน")
+    data = xlsx_forms.build_workbook(sections)
+    name = f"5S_audit_forms{'_' + key.upper() if key else ''}.xlsx"
+    return Response(data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f"attachment; filename={name}"})
 
 
 def _image_response(data: bytes) -> Response:

@@ -55,7 +55,7 @@
         <span class="rank-name">{{ r.dept.name }}</span>{% if r.group and not group %} <span class="chip chip-plain">กลุ่ม{{ r.group }} อันดับ {{ r.group_rank }}</span>{% endif %}{% if group %} <span class="chip chip-plain">อันดับรวม {{ r.rank }}</span>{% endif %}<br>
         <span class="rank-sub">{{ r.scored }} ภาพ, ต่ำสุด {{ r.low|num }}% สูงสุด {{ r.high|num }}%
           {% if r.delta is not none %}<span class="{{ 'delta-up' if r.delta >= 0 else 'delta-down' }}">{{ 'เพิ่มขึ้น' if r.delta >= 0 else 'ลดลง' }} {{ r.delta|abs|num }} จากรอบก่อน</span>{% endif %}
-          {% if r.overridden %}, กรรมการปรับ {{ r.overridden }} ภาพ{% endif %}{% if r.replaced %}, แก้ไขแล้ว {{ r.replaced }} จุด{% endif %}{% if r.areas_required %}, จุดตรวจบังคับ {{ r.areas_covered }}/{{ r.areas_required }}{% endif %}{% if r.unverified %}, รอยืนยัน {{ r.unverified }} ภาพ{% endif %}{% if ranking.form %}<br><b>{{ form_status(r.avg) }}</b>{% if r.sheet_missing %}, แบบตรวจในพื้นที่ยังขาด {{ r.sheet_missing }} ข้อ{% endif %}{% endif %}</span>
+          {% if r.overridden %}, กรรมการปรับ {{ r.overridden }} ภาพ{% endif %}{% if r.replaced %}, แก้ไขแล้ว {{ r.replaced }} จุด{% endif %}{% if r.areas_required %}, จุดตรวจบังคับ {{ r.areas_covered }}/{{ r.areas_required }}{% endif %}{% if r.unverified %}, รอยืนยัน {{ r.unverified }} ภาพ{% endif %}{% if ranking.form %}<br><b class="st-{{ r.form.level if r.form else '' }}">{{ r.form.status if r.form else form_status(r.avg) }}</b>{% if r.sheet_missing %}, แบบตรวจในพื้นที่ยังขาด {{ r.sheet_missing }} ข้อ{% endif %}{% endif %}</span>
       </span>
       <span class="rank-crit">{% for c in ranking.rubric %}<span title="{{ c.name }}">{{ c.name|short }} {{ r.crit[c.code]|num(0) }}%{{ m.bar(r.crit[c.code]) }}</span>{% endfor %}</span>
       {{ m.tag(r.avg) }}
@@ -83,7 +83,7 @@
     <h3>คะแนนคิดอย่างไร</h3>
     <ul class="tips">
       {% if ranking.form %}<li>ใช้แบบประเมินของโรงงาน: 15 ข้อต่อประเภทพื้นที่ ข้อละ 1 (ไม่ดี) ถึง 4 (ดีมาก) ข้อที่ดูจากภาพได้ AI ให้ระดับจากภาพ (เฉลี่ยทุกภาพของแผนก) ข้อที่ต้องดูบันทึกหรือการปฏิบัติ กรรมการให้คะแนนใน <a href="/sheet?round={{ rnd.id }}">แบบตรวจในพื้นที่</a> (เกณฑ์ฉบับที่ {{ rnd.rule_rev or 0 }})</li>
-      <li>คะแนนแผนก = คะแนนที่ได้ ÷ คะแนนเต็ม × 100: ≥{{ settings.band_good|num }}% ผ่านและรักษาสภาพ, {{ settings.band_mid|num }}% ถึงต่ำกว่า {{ settings.band_good|num }}% ต้องมีแผนยกระดับ, ต่ำกว่า {{ settings.band_mid|num }}% แก้ไขเร่งด่วน{% if ranking.require_sheet %} แผนกจะถูกจัดอันดับเมื่อกรรมการให้คะแนนครบทุกข้อ{% endif %}</li>
+      <li>คะแนนแผนก = คะแนนที่ได้ ÷ คะแนนเต็ม × 100 สถานะตามเกณฑ์ของแบบประเมินที่แผนกใช้ (เช่น ≥90% ผ่าน ต่ำกว่านั้นปรับปรุง หรือ ≥90% / ≥80% / ต่ำกว่า สำหรับแบบที่มี 3 ขั้น) แผนกที่ใช้หลายแบบที่เกณฑ์ต่างกันใช้เกณฑ์กลาง ≥{{ settings.band_good|num }}% / ≥{{ settings.band_mid|num }}%{% if ranking.require_sheet %} แผนกจะถูกจัดอันดับเมื่อกรรมการให้คะแนนครบทุกข้อ{% endif %}</li>
       {% elif rnd.mode == 'checklist' %}<li>AI ตรวจภาพทีละข้อตามรายการตรวจของโรงงาน แล้วรายงานว่า ผ่าน บกพร่องเล็กน้อย หรือบกพร่องมาก ระบบเป็นผู้คิดคะแนนจากแต้มของแต่ละข้อ AI ไม่ได้ให้คะแนนเอง (เกณฑ์ฉบับที่ {{ rnd.rule_rev or 0 }})</li>
       {% else %}<li>AI ให้ระดับ 0 ถึง 4 ในแต่ละเกณฑ์ตามคำอธิบายระดับที่ผู้ดูแลตั้งไว้ แล้วระบบแปลงเป็นคะแนนตามคะแนนเต็มของเกณฑ์นั้น</li>{% endif %}
       {% if not ranking.form %}<li>คะแนนของแผนกคือค่าเฉลี่ยของทุกภาพที่ให้คะแนนแล้ว ส่งภาพมากจึงไม่ได้เปรียบ แต่ภาพที่คะแนนต่ำจะดึงค่าเฉลี่ยลง</li>{% endif %}

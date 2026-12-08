@@ -2,7 +2,8 @@
 {% block title %}งานแก้ไข{% endblock %}
 {% block content %}
 <div class="page-head"><div><h1>งานแก้ไข</h1><p>ข้อบกพร่องที่ยืนยันแล้ว พร้อมผู้รับผิดชอบและกำหนดเสร็จ</p></div>
-  {% if can(user, 'export') %}<div class="actions no-print"><a class="btn small" href="/actions.csv{{ '?dept=' ~ dept if dept }}">ส่งออก (.csv)</a></div>{% endif %}</div>
+  <div class="actions no-print"><a class="btn small quiet" href="/actions/plan{{ '?dept=' ~ dept if dept }}">ตาราง Action Plan</a>
+  {% if can(user, 'export') %}<a class="btn small" href="/actions.csv{{ '?dept=' ~ dept if dept }}">ส่งออก (.csv)</a>{% endif %}</div></div>
 <div class="tiles" style="margin-bottom:16px">
   <a class="tile ink" href="?dept={{ dept }}&status=open" style="text-decoration:none;color:inherit"><b>{{ counts.open }}</b><span>เปิดอยู่</span></a>
   <a class="tile low" href="?dept={{ dept }}&status=overdue" style="text-decoration:none;color:inherit"><b>{{ counts.overdue }}</b><span>เกินกำหนด</span></a>
@@ -23,7 +24,7 @@
   {% for x in items %}
   {% set late = x.status == 'open' and x.due_date and x.due_date < today %}
   {% set editable = can_score or x.department_id in mine %}
-  <details class="edit">
+  <details class="edit" id="a{{ x.id }}">
     <summary><span><b>{{ x.title }}</b><br><span class="muted">{{ x.department.name }}, {{ x.area_name }}, ผู้รับผิดชอบ {{ x.pic or 'ยังไม่ระบุ' }}, กำหนดเสร็จ {{ x.due_date|d }}</span></span>
       <span><span class="chip {{ 'chip-error' if x.severity == 'major' else 'chip-rejected' }}">{{ 'บกพร่องมาก' if x.severity == 'major' else 'เล็กน้อย' }}</span>
         <span class="chip {{ 'chip-done' if x.status == 'done' else 'chip-error' if late else 'chip-pending' }}">{{ 'ปิดแล้ว' if x.status == 'done' else 'เกินกำหนด ' ~ (today - x.due_date).days ~ ' วัน' if late else 'เปิดอยู่' }}</span></span></summary>
@@ -32,8 +33,17 @@
       <p class="muted">สร้างเมื่อ {{ x.created_at|dt }} โดย {{ x.created_by or '-' }}{% if x.photo_id %}, <a href="/photos/{{ x.photo_id }}">ดูภาพที่พบ</a>{% elif x.round_id %}, <a href="/sheet?round={{ x.round_id }}&dept={{ x.department_id }}">ดูแบบตรวจในพื้นที่</a>{% endif %}{% if x.after_photo_id %}, <a href="/photos/{{ x.after_photo_id }}">ดูภาพหลังแก้ไข</a>{% endif %}</p>
       {% if x.status == 'done' %}
         <p>ปิดเมื่อ {{ x.closed_at|dt }} โดย {{ x.closed_by }}: {{ x.close_note }}</p>
+        {% if x.whys %}<p><b>5 Why:</b></p><ol class="whys">{% for w in x.whys %}{% if w %}<li>{{ w }}</li>{% endif %}{% endfor %}</ol>{% endif %}
         {% if x.root_cause %}<p><b>สาเหตุที่แท้จริง:</b> {{ x.root_cause }}</p>{% endif %}
         {% if x.fix_plan %}<p><b>การแก้ไขถาวร:</b> {{ x.fix_plan }}</p>{% endif %}
+        {% if x.evidence %}<p><b>หลักฐาน:</b> {{ x.evidence }}</p>{% endif %}
+        {% if x.verified_by %}<p class="st-good"><b>ตรวจยืนยันโดย {{ x.verified_by }}</b> {{ x.verified_at|dt }}{% if x.verify_note %}: {{ x.verify_note }}{% endif %}</p>
+        {% elif can_score %}
+        <form method="post" action="/actions/{{ x.id }}/verify" style="margin-bottom:8px">
+          <label class="field"><span>ตรวจยืนยันผลการแก้ไข (Verify) <em>ไม่บังคับ</em></span><input type="text" name="verify_note" maxlength="1000" placeholder="เช่น ตรวจหน้างานแล้ว ไม่พบปัญหาซ้ำ"></label>
+          <button class="btn small primary">ยืนยันว่าแก้ไขได้ผล</button>
+        </form>
+        {% endif %}
         {% if can_score %}<form method="post" action="/actions/{{ x.id }}/reopen" data-confirm="เปิดงานนี้อีกครั้ง"><button class="btn small">เปิดงานอีกครั้ง</button></form>{% endif %}
       {% elif editable %}
         <form method="post" action="/actions/save">
@@ -46,8 +56,12 @@
           <button class="btn small">บันทึกผู้รับผิดชอบและกำหนดเสร็จ</button>
         </form>
         <form method="post" action="/actions/{{ x.id }}/close" style="margin-top:12px">
-          <label class="field"><span>สาเหตุที่แท้จริง (Root cause) <em>บังคับสำหรับรอบที่ใช้แบบประเมิน 4 ระดับ</em></span><textarea name="root_cause" maxlength="1000" rows="2">{{ x.root_cause or '' }}</textarea></label>
+          <fieldset class="whys-in"><legend>5 Why Analysis <em class="muted">ถามว่าทำไมต่อจากคำตอบก่อนหน้า จนถึงสาเหตุที่แก้ได้ถาวร</em></legend>
+            {% for i in range(1, 6) %}<label class="field"><span>ทำไม {{ i }}</span><input type="text" name="why_{{ i }}" maxlength="300" value="{{ (x.whys or [])[i - 1] if (x.whys or [])|length >= i else '' }}"></label>{% endfor %}
+          </fieldset>
+          <label class="field"><span>สาเหตุที่แท้จริง (Root cause) <em>บังคับสำหรับรอบที่ใช้แบบประเมิน 4 ระดับ ว่างไว้ได้ ระบบใช้คำตอบทำไมข้อสุดท้าย</em></span><textarea name="root_cause" maxlength="1000" rows="2">{{ x.root_cause or '' }}</textarea></label>
           <label class="field"><span>การแก้ไขถาวร / ป้องกันการเกิดซ้ำ <em>บังคับสำหรับรอบที่ใช้แบบประเมิน 4 ระดับ</em></span><textarea name="fix_plan" maxlength="1000" rows="2">{{ x.fix_plan or '' }}</textarea></label>
+          <label class="field"><span>หลักฐาน (Evidence) <em>ไม่บังคับ เช่น เลขที่เอกสาร มาตรฐานที่ออกใหม่ บันทึกอบรม</em></span><input type="text" name="evidence" maxlength="1000" value="{{ x.evidence or '' }}"></label>
           <label class="field"><span>ปิดงาน: สิ่งที่ได้ทำ</span><input type="text" name="note" required minlength="3" maxlength="1000"></label>
           <div class="actions"><button class="btn small primary">ปิดงานนี้</button>
             {% if x.photo_id %}<a class="btn small quiet" href="/capture?after={{ x.photo_id }}">ส่งภาพหลังแก้ไข (ผ่านแล้วระบบปิดงานให้เอง)</a>{% endif %}</div>

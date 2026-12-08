@@ -1,6 +1,6 @@
 """ชุดตั้งค่าเริ่มต้น: ตั้งหมวด รายการตรวจ ประเภทพื้นที่ และค่าที่แนะนำให้ครบในครั้งเดียว
 
-มี 3 ชุด: แบบประเมินของโรงงาน 7 ประเภทพื้นที่ (คะแนน 1-4 ต่อข้อ), โรงงาน และ สำนักงาน ผู้ดูแลเลือกชุดที่ตรงกับงาน แล้วแก้ทุกอย่างต่อได้ตามปกติที่หน้าเดิมของแต่ละเรื่อง
+มี 3 ชุด: แบบประเมินของโรงงาน 9 แบบตามแผนก (คะแนน 1-4 ต่อข้อ), โรงงาน และ สำนักงาน ผู้ดูแลเลือกชุดที่ตรงกับงาน แล้วแก้ทุกอย่างต่อได้ตามปกติที่หน้าเดิมของแต่ละเรื่อง
 ชุดตั้งค่าไม่แตะสิ่งที่เป็นของหน่วยงานเอง: ชื่อโรงงาน API key แผนก ผู้ใช้ จุดตรวจ โซน กล้อง ช่องทางแจ้งเตือน รอบ และภาพ
 """
 from . import forms as forms_mod, settings_store
@@ -165,9 +165,10 @@ _GUIDE_OFFICE = """ภาพเป็นพื้นที่สำนักง�
 
 PRESETS = {
     "forms7": dict(
-        name="แบบประเมินของโรงงาน 7 ประเภทพื้นที่", name_en="Factory audit sheets (7 area types)",
-        summary="คลังวัตถุดิบและ FG, งานเชื่อมประกอบ, งานปั๊มและซ่อมแม่พิมพ์, ซ่อมบำรุง, สำนักงาน, โรงอาหาร และรอบโรงงาน "
-                "ให้คะแนนข้อละ 1-4 รวม 15 ข้อ เต็ม 60 ตามแบบตรวจของโรงงาน",
+        name="แบบประเมินของโรงงาน 9 แบบ (ตามแผนก)", name_en="Factory audit forms (9 forms by department)",
+        summary="PC&L คลังสินค้า, Welding Assembly, Stamping/Tool & Die, Maintenance, Office, Canteen, Surrounding Factory, "
+                "QA Lab Room และ QC Inspection ข้อละ 1-4 รวม 15 ข้อ เต็ม 60 เกณฑ์สถานะของแต่ละแบบตามไฟล์ Excel "
+                "และผูกแผนกกับแบบประเมินให้อัตโนมัติจากชื่อแผนก",
         area_types=[f["area_type"] for f in FORMS], checks=[], forms=True,
         settings=dict(_COMMON, band_good=90, band_mid=80, action_due_days=30, action_due_days_major=30,
                       require_sheet=True, cam_schedule={"times": [], "random": 2, "between": "08:30-16:30", "days": [0, 1, 2, 3, 4]},
@@ -227,7 +228,10 @@ def apply_rules(db, key: str) -> int:
     """ตั้งหมวด 5ส และรายการตรวจทั่วไปตามชุดที่เลือก โซนของจุดตรวจ (ข้อที่ผูกกับจุดตรวจ) ไม่ถูกแตะ"""
     p = PRESETS[key]
     if p.get("forms"):
-        return forms_mod.install_all(db)
+        n = forms_mod.install_all(db)
+        db.flush()
+        forms_mod.assign_departments(db, only_empty=True)
+        return n
     levels = {c["code"]: c for c in DEFAULT_CRITERIA}
     standard = {code for code, _, _, _ in CATEGORIES}
     for crit in db.query(Criterion).all():

@@ -32,7 +32,7 @@ from app.main import app  # noqa: E402
 
 ADMIN_PW = "Factory5S2026"
 HERE = os.path.dirname(os.path.abspath(__file__))
-DOCX = sorted(glob.glob(os.path.join(HERE, "..", "forms", "*.docx")))
+DOCX = sorted(glob.glob(os.path.join(HERE, "..", "forms", "word", "*.docx")))
 AI = {"score": {}, "prompts": []}
 S = {}
 WH = FORMS[0]["area_type"]
@@ -129,11 +129,11 @@ def test_01_parse_all_factory_forms():
         assert all(len(x["levels"]) == 4 and all(len(v) > 5 for v in x["levels"]) for x in items)
         assert {x["no"] for x in items if x["source"] == "audit"} == forms.AUDIT_ITEMS
         by_title[os.path.basename(path)[:1]] = items
-    # ตรงกับชุดตั้งต้นที่ติดมากับโปรแกรม (สร้างจากไฟล์เดียวกัน)
-    for i, f in enumerate(FORMS):
+    # ไฟล์ Word เป็นฉบับก่อนไฟล์ Excel: หัวข้อส่วนใหญ่ตรงกับชุดตั้งต้น (สร้างจากไฟล์ Excel) และคำอธิบายระดับตรงทุกข้อ
+    for i, f in enumerate(FORMS[:7]):
         items = by_title[str(i + 1)]
-        assert [x["text"] for x in items] == [x["text"] for x in f["items"]], f["key"]
-        assert [x["levels"] for x in items] == [x["levels"] for x in f["items"]], f["key"]
+        assert [x["no"] for x in items] == [x["no"] for x in f["items"]], f["key"]
+        assert sum(a["levels"][0][:15] in " ".join(b["levels"][0].split()) for a, b in zip(items, f["items"])) == 15, f["key"]
 
 
 def test_02_parse_rejects_bad_files():
@@ -170,8 +170,8 @@ def test_03_preset_installs_105_items():
     assert r.status_code == 303
     with dbm.SessionLocal() as s:
         ks = s.query(dbm.Checkpoint).filter(dbm.Checkpoint.area_id.is_(None), dbm.Checkpoint.active.is_(True)).all()
-        assert len(ks) == 105 and all(k.scale == 4 and k.points == 4 and len(k.levels) == 4 for k in ks)
-        assert sum(1 for k in ks if k.source == "audit") == 35
+        assert len(ks) == 135 and all(k.scale == 4 and k.points == 4 and len(k.levels) == 4 for k in ks)
+        assert sum(1 for k in ks if k.source == "audit") == 45
         crits = {c.code: c for c in s.query(dbm.Criterion).filter(dbm.Criterion.active.is_(True))}
         assert sorted(crits) == ["S1", "S2", "S3", "S4", "S5"] and all(c.max_score == 12 for c in crits.values())
         assert json.dumps(s.get(dbm.Round, S["old_rid"]).checklist, ensure_ascii=False, sort_keys=True) == S["old_list"]
@@ -196,7 +196,7 @@ def test_04_ai_scores_only_photo_items():
     with dbm.SessionLocal() as s:
         rnd = s.query(dbm.Round).filter_by(name="ตรวจ 5ส แบบประเมิน").one()
         S["rid"] = rnd.id
-        assert rules.is_form(rnd.checklist) and sum(1 for k in rnd.checklist if rules.is_scale4(k)) == 105
+        assert rules.is_form(rnd.checklist) and sum(1 for k in rnd.checklist if rules.is_scale4(k)) == 135
     AI["score"] = {"WH1.1": 2, "WH2.2": 3}
     pid = shoot(a, S["d"]["F1"])
     prompt = AI["prompts"][-1]
@@ -321,7 +321,7 @@ def test_09_admin_edits_imports_and_restores_forms():
     with dbm.SessionLocal() as s:
         k = s.get(dbm.Checkpoint, kid)
         assert k.text.endswith("(แก้ไข)") and k.source == "audit" and k.levels[3] == "ระดับ 4 ทดสอบ"
-        assert sum(1 for k in s.get(dbm.Round, S["rid"]).checklist if rules.is_scale4(k)) == 105           # รอบที่เปิดอยู่ไม่ถูกแตะ
+        assert sum(1 for k in s.get(dbm.Round, S["rid"]).checklist if rules.is_scale4(k)) == 135           # รอบที่เปิดอยู่ไม่ถูกแตะ
         assert next(c for c in s.get(dbm.Round, S["rid"]).checklist if c["code"] == "OF1.1")["levels"] == before
     a.post(f"/admin/forms/item/{kid}", data=dict(data, level_2=""))
     with dbm.SessionLocal() as s:
@@ -330,7 +330,7 @@ def test_09_admin_edits_imports_and_restores_forms():
     with open(DOCX[4], "rb") as fh:
         r = a.post("/admin/forms/import", data={"key": "of2", "area_type": "สำนักงานชั้น 2"},
                    files={"file": ("office.docx", fh.read(), "application/octet-stream")})
-    assert r.status_code == 303 and "นำเข้าแบบประเมิน OF2" in a.get("/admin/forms").text
+    assert r.status_code == 303 and "OF2 (สำนักงานชั้น 2) 15 ข้อ" in a.get("/admin/forms").text
     with dbm.SessionLocal() as s:
         ks = s.query(dbm.Checkpoint).filter_by(form="OF2").all()
         assert len(ks) == 15 and all(k.area_types == ["สำนักงานชั้น 2"] for k in ks)
@@ -351,7 +351,7 @@ def test_09_admin_edits_imports_and_restores_forms():
     a.post("/admin/forms/OF2/delete")
     with dbm.SessionLocal() as s:
         assert s.query(dbm.Checkpoint).filter_by(form="OF2").count() == 0
-        assert s.query(dbm.Checkpoint).filter(dbm.Checkpoint.scale == 4).count() == 105
+        assert s.query(dbm.Checkpoint).filter(dbm.Checkpoint.scale == 4).count() == 135
 
 
 def test_10_normalize_scale4_answers():

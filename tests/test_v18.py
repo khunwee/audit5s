@@ -691,7 +691,8 @@ def test_12_keep_awake_only_when_needed():
         assert keepalive.in_hours("07:00-18:00", noon_th) and not keepalive.in_hours("13:00-18:00", noon_th)
         assert keepalive.in_hours("22:00-13:00", noon_th) and not keepalive.in_hours("x", noon_th)
         assert keepalive.clean_hours(" 7:00 - 18:30 ") == "07:00-18:30" and keepalive.clean_hours("25:00-26:00") == ""
-        hours = "%02d:00-%02d:59" % ((dbm.now() + timedelta(hours=7)).hour, (dbm.now() + timedelta(hours=7)).hour)
+        h = (dbm.now() + timedelta(hours=7)).hour            # ช่วงกว้างพอไม่ให้พลาดตอนข้ามชั่วโมงระหว่างทดสอบ
+        hours = "%02d:00-%02d:59" % ((h - 1) % 24, (h + 1) % 24)
         assert keepalive.wanted(dict(s, keep_awake="hours", keep_awake_hours=hours), busy=False) != ""
         # /healthz ไม่ต้องเข้าสู่ระบบ และไม่แตะฐานข้อมูล
         assert TestClient(app).get("/healthz").json()["ok"] is True

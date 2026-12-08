@@ -62,12 +62,17 @@ def dept_stats(photos: list, rubric: list, replace: bool = True, verified_only: 
                 crit=crit, _scored=scored)
 
 
-def form_stats(scored: list, sheets: dict, checklist: list, rubric: list, types: list) -> dict:
+def form_stats(scored: list, sheets: dict, checklist: list, rubric: list, types: list, meta: dict = None) -> dict:
     """คะแนนของแผนกตามแบบประเมิน 4 ระดับ
 
     scored  ภาพที่นับคะแนนของแผนก, sheets {ประเภทพื้นที่: AreaAudit}, types ประเภทพื้นที่ที่แผนกต้องถูกประเมิน
-    คืน avg (คะแนนตามสูตร), crit {หมวด: %}, sheets [รายละเอียดต่อประเภทพื้นที่], sheet_missing (ข้อของกรรมการที่ยังไม่ให้คะแนน)
+    meta    {ประเภทพื้นที่: เกณฑ์สถานะของแบบนั้น} จาก forms.round_meta (ว่าง = เกณฑ์กลาง)
+    ข้อจากภาพใช้ค่าเฉลี่ยของ AI ถ้ากรรมการไม่ได้ให้คะแนนข้อนั้นเอง (คะแนนของกรรมการแทนค่าของ AI)
+    คืน avg (คะแนนตามสูตร), crit {หมวด: %}, sheets [รายละเอียดต่อประเภทพื้นที่ พร้อมตารางสรุปรายหมวด], sheet_missing
     """
+    from . import forms as forms_mod
+    meta = meta or {}
+    names = {c["code"]: c.get("name", c["code"]) for c in rubric}
     got_all = max_all = 0.0
     cat_got, cat_max = defaultdict(float), defaultdict(float)
     out, missing = [], 0
@@ -77,36 +82,59 @@ def form_stats(scored: list, sheets: dict, checklist: list, rubric: list, types:
             continue
         sheet = sheets.get(t)
         marks = (sheet.scores or {}) if sheet else {}
+        m = meta.get(t)
         rows, got, full = [], 0.0, 0.0
         for k in items:
-            if (k.get("source") or "photo") == "audit":
-                v = marks.get(k["code"])
-                value, n = (float(v), 1) if v in (1, 2, 3, 4) else (None, 0)
-                if value is None:
-                    missing += 1
-            else:
+            src = k.get("source") or "photo"
+            v = marks.get(k["code"])
+            ai_value, n = None, 0
+            if src != "audit":
                 pts = [x["points"] for p in scored if p.area_type == t
                        for x in (p.analysis or {}).get("checks", []) if x.get("code") == k["code"] and x.get("status") != "na"]
-                value, n = (round(sum(pts) / len(pts), 2), len(pts)) if pts else (None, 0)
-            rows.append(dict(code=k["code"], text=k["text"], crit=k["crit"], source=k.get("source") or "photo",
-                             value=value, n=n, levels=k.get("levels") or [],
+                ai_value, n = (round(sum(pts) / len(pts), 2), len(pts)) if pts else (None, 0)
+            if v in (1, 2, 3, 4):
+                value, by = float(v), "committee"
+            elif src == "audit":
+                value, by = None, ""
+                missing += 1
+            else:
+                value, by = ai_value, ("ai" if ai_value is not None else "")
+            rows.append(dict(code=k["code"], text=k["text"], crit=k["crit"], source=src, value=value, n=n,
+                             ai_value=ai_value, by=by, levels=k.get("levels") or [],
                              note=((sheet.notes or {}).get(k["code"], "") if sheet else "")))
             if value is not None:
                 got, full = got + value, full + rules_max(k)
                 cat_got[k["crit"]] += value
                 cat_max[k["crit"]] += rules_max(k)
+        cats = []
+        for code in dict.fromkeys(r["crit"] for r in rows):
+            rs = [r for r in rows if r["crit"] == code]
+            g = sum(r["value"] for r in rs if r["value"] is not None)
+            mx = sum(4.0 for r in rs if r["value"] is not None)
+            done = all(r["value"] is not None for r in rs)
+            pct = round(g / mx * 100, 2) if mx else None
+            cats.append(dict(code=code, name=names.get(code, code), n=len(rs), full=4.0 * len(rs), got=round(g, 2), pct=pct,
+                             done=done, level=forms_mod.status_level(pct, m) if done else "",
+                             status=forms_mod.status_label(pct, m) if done and pct is not None
+                             else (m or {}).get("pending_label", "รอประเมิน")))
+        pct = round(got / full * 100, 2) if full else None
+        done = all(r["value"] is not None for r in rows)
         got_all, max_all = got_all + got, max_all + full
-        out.append(dict(area_type=t, items=rows, got=round(got, 2), max=round(full, 2), sheet=sheet,
-                        full=round(sum(rules_max(k) for k in items), 2),
-                        pct=round(got / full * 100, 2) if full else None,
+        out.append(dict(area_type=t, items=rows, got=round(got, 2), max=round(full, 2), sheet=sheet, meta=m, cats=cats,
+                        full=round(sum(rules_max(k) for k in items), 2), pct=pct, done=done,
+                        status=forms_mod.status_label(pct, m), level=forms_mod.status_level(pct, m),
+                        bands=forms_mod.bands_text(m),
                         audit_missing=sum(1 for r in rows if r["source"] == "audit" and r["value"] is None)))
     crit = {c["code"]: (round(cat_got[c["code"]] / cat_max[c["code"]] * 100, 2) if cat_max.get(c["code"]) else None)
             for c in rubric}
     n_items = sum(len(x["items"]) for x in out)
     n_scored = sum(1 for x in out for r in x["items"] if r["value"] is not None)
-    return dict(avg=round(got_all / max_all * 100, 2) if max_all else None, got=round(got_all, 2), max=round(max_all, 2),
+    avg = round(got_all / max_all * 100, 2) if max_all else None
+    cm = forms_mod.combined_meta([x["meta"] for x in out]) if out and all(x["meta"] for x in out) else None
+    return dict(avg=avg, got=round(got_all, 2), max=round(max_all, 2),
                 crit=crit, sheets=out, sheet_missing=missing, n_items=n_items, n_scored=n_scored,
-                full=round(sum(x["full"] for x in out), 2))
+                full=round(sum(x["full"] for x in out), 2), status=forms_mod.status_label(avg, cm),
+                level=forms_mod.status_level(avg, cm), bands=forms_mod.bands_text(cm))
 
 
 def rules_max(k: dict) -> float:
@@ -115,8 +143,17 @@ def rules_max(k: dict) -> float:
 
 def dept_form_types(db, rnd: Round, dept_id: int, photos: list) -> list:
     """ประเภทพื้นที่ที่แผนกนี้ต้องถูกประเมินในรอบนี้: จากจุดตรวจของแผนก ภาพที่ส่ง และแบบตรวจในพื้นที่ที่กรรมการเปิดไว้"""
-    from .db import AuditArea
+    from .db import AuditArea, Department
     types = []
+    d = db.get(Department, dept_id)
+    by_key = {}
+    for k in rnd.checklist or []:
+        if k.get("form") and rules.is_scale4(k):
+            by_key.setdefault(k["form"], (k.get("types") or [""])[0])
+    # แบบประเมินที่ผูกกับแผนก ใช้กับรอบที่สร้างตั้งแต่รุ่น 1.10 (มีสำเนาเกณฑ์) รอบเดิมไม่ถูกเพิ่มแบบย้อนหลัง
+    for key in (d.form_keys if d is not None and d.form_keys and getattr(rnd, "form_meta", None) else []):
+        if key in by_key:
+            types.append(by_key[key])
     for a in (db.query(AuditArea).filter(AuditArea.department_id == dept_id, AuditArea.active.is_(True))
               .order_by(AuditArea.sort_order, AuditArea.id).all()):
         types.append(a.area_type or "")
@@ -147,6 +184,8 @@ def round_ranking(db, rnd: Round, with_prev: bool = True) -> dict:
         by[p.department_id].append(p)
     depts = {d.id: d for d in db.query(Department).all()}
     form = rules.is_form(rnd.checklist)
+    from . import forms as forms_mod
+    meta = forms_mod.round_meta(rnd) if form else {}
     need_sheet = form and bool(cfg.get("require_sheet"))
     sheets = defaultdict(dict)
     if form:
@@ -161,7 +200,7 @@ def round_ranking(db, rnd: Round, with_prev: bool = True) -> dict:
             # แบบประเมิน: คะแนนของแผนกตามสูตรของแบบประเมิน (รวมข้อที่กรรมการประเมินในพื้นที่)
             mine = by.get(did, [])
             fs = form_stats(st.pop("_scored"), sheets.get(did, {}), rnd.checklist or [], rubric,
-                            dept_form_types(db, rnd, did, mine))
+                            dept_form_types(db, rnd, did, mine), meta)
             st.update(avg=fs["avg"], crit=fs["crit"], form=fs, sheet_missing=fs["sheet_missing"])
         else:
             st.pop("_scored", None)
